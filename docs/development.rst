@@ -74,8 +74,8 @@ STM32/E73 ownership now comes from ``omnibci_sdk::session::Stm32Device``.
 The 26 device-state regressions formerly in this binding are retained in SDK
 unit tests. Python keeps snapshot JSON conversion and the same language API,
 with ``Stm32Config.sample_rate_hz`` supporting 250, 500, and 1000 Hz from
-``omnibci-sdk`` 0.5.2.
-The SDK pin is ``08ba23dd8f8684bb57fb040dba4d266ab99d265a``.
+``omnibci-sdk`` 0.5.3.
+The SDK pin is ``78a3418a3eac7e5a396829ad61bfebcac3af4c51``.
 
 Validation: 2 binding Rust tests, strict all-target clippy, a rebuilt native
 extension, and 186 offline Python tests passed (1 hardware test skipped).

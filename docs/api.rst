@@ -154,7 +154,7 @@ DeviceInfo
 DongleInfo 与 DongleBoardInfo
 -----------------------------
 
-.. py:class:: DongleBoardInfo(id: str, port: str, rssi_dbm: int | None = None)
+.. py:class:: DongleBoardInfo(id: str, port: str, rssi_dbm: int | None = None, owner: str | None = None)
 
    在 ``"search"`` 模式 ESB Dongle 上扫描到的单块 STM32/E73 采集板，不可变数据类。
 
@@ -172,6 +172,16 @@ DongleInfo 与 DongleBoardInfo
       :type: int | None
 
       接收器测得的广播信号强度；旧版接收器不支持时为 None。
+
+   .. py:attribute:: owner
+      :type: str | None
+
+      双模 E73 固件广播的无线会话占用状态（``"idle"``、``"ble"``、``"esb"`` 或 ``"draining"``）；旧版固件未上报时为 None。
+
+   .. py:property:: is_occupied
+      :type: bool
+
+      当 ``owner`` 非 ``None`` 且非 ``"idle"`` 时返回 ``True``。
 
    .. py:property:: endpoint
       :type: str

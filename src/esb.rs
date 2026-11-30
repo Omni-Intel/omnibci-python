@@ -1,7 +1,7 @@
 //! Thin ESB dongle discovery and board-selection adapter over omnibci-sdk.
 use omnibci_sdk::{
     discovery::{
-        Cancellation, Candidate, Link,
+        Cancellation, Candidate, DongleBoardOwner, Link,
         dongle::{Dongle, Mode},
         usb_candidates,
     },
@@ -64,6 +64,15 @@ fn remaining_timeout(deadline: Instant) -> Result<Duration, Error> {
     Ok(remaining)
 }
 
+fn owner_name(owner: DongleBoardOwner) -> &'static str {
+    match owner {
+        DongleBoardOwner::Idle => "idle",
+        DongleBoardOwner::Ble => "ble",
+        DongleBoardOwner::Esb => "esb",
+        DongleBoardOwner::Draining => "draining",
+    }
+}
+
 pub(crate) fn discover_dongles(timeout: Duration) -> Result<serde_json::Value, Error> {
     let deadline = Instant::now() + timeout;
     let candidates: Vec<Candidate> = usb_candidates()
@@ -88,6 +97,7 @@ pub(crate) fn discover_dongles(timeout: Duration) -> Result<serde_json::Value, E
                             "id": format!("{:016X}", board.id),
                             "port": candidate.key,
                             "rssi_dbm": board.rssi_dbm,
+                            "owner": board.owner.map(owner_name),
                         })
                     })
                     .collect::<Vec<_>>();
