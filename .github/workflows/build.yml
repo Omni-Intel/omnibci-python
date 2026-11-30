@@ -1,10 +1,13 @@
 name: Build and test Python SDK
 on:
   push:
-    branches: [master, dev/8ch, dev/32ch]
+    branches: [master, 'dev/*']
     tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/master' }}
 permissions:
   contents: read
 jobs:
@@ -46,9 +49,18 @@ jobs:
         with:
           python-version: ${{ matrix.min_python }}
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            sdk -> sdk/target
+          shared-key: wheels-${{ matrix.os }}
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
@@ -75,6 +87,9 @@ jobs:
           args: --release --locked --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
+      - name: Fix target ownership after manylinux build
+        if: runner.os == 'Linux'
+        run: sudo chown -R "$(id -u):$(id -g)" target
       - name: Install wheel and test minimum Python
         shell: bash
         run: |
@@ -117,7 +132,13 @@ jobs:
         with:
           python-version: '3.11'
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: source
       - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
       - run: |
           uv sync --locked --all-extras --no-install-project --python 3.11

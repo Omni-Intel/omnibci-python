@@ -210,7 +210,18 @@ def test_discover_dongles_and_esb_transport(monkeypatch):
             "mode": "search",
             "firmware_version": "0.7.0",
             "boards": [
-                {"id": "A344B3C4FCB2E83F", "port": "COM28", "rssi_dbm": -58},
+                {
+                    "id": "A344B3C4FCB2E83F",
+                    "port": "COM28",
+                    "rssi_dbm": -58,
+                    "owner": "idle",
+                },
+                {
+                    "id": "1122334455667788",
+                    "port": "COM28",
+                    "rssi_dbm": -64,
+                    "owner": "ble",
+                },
             ],
         },
         {
@@ -231,13 +242,21 @@ def test_discover_dongles_and_esb_transport(monkeypatch):
             mode="search",
             firmware_version="0.7.0",
             boards=(
-                o.DongleBoardInfo(id="A344B3C4FCB2E83F", port="COM28", rssi_dbm=-58),
+                o.DongleBoardInfo(
+                    id="A344B3C4FCB2E83F", port="COM28", rssi_dbm=-58, owner="idle"
+                ),
+                o.DongleBoardInfo(
+                    id="1122334455667788", port="COM28", rssi_dbm=-64, owner="ble"
+                ),
             ),
         ),
         o.DongleInfo(port="COM29", mode="bound", firmware_version=None, boards=()),
     ]
     assert dongles[0].endpoint == "esb://COM28"
     assert dongles[0].boards[0].endpoint == "esb://COM28?board=A344B3C4FCB2E83F"
+    assert not dongles[0].boards[0].is_occupied
+    assert dongles[0].boards[1].is_occupied
+    assert not o.DongleBoardInfo(id="A344B3C4FCB2E83F", port="COM28").is_occupied
 
     devices = o.Board.discover(transport="esb", device_type="stm32", timeout=5)
     assert devices == [
@@ -250,6 +269,14 @@ def test_discover_dongles_and_esb_transport(monkeypatch):
             device_type="stm32",
         ),
         o.DeviceInfo(
+            id="COM28?board=1122334455667788",
+            name="OmniBCI-32CH · 1122334455667788",
+            transport="esb",
+            address="COM28",
+            rssi_dbm=-64,
+            device_type="stm32",
+        ),
+        o.DeviceInfo(
             id="COM29",
             name="ESB Dongle (COM29)",
             transport="esb",
@@ -259,7 +286,7 @@ def test_discover_dongles_and_esb_transport(monkeypatch):
         ),
     ]
     assert devices[0].endpoint == "esb://COM28?board=A344B3C4FCB2E83F"
-    assert devices[1].endpoint == "esb://COM29"
+    assert devices[2].endpoint == "esb://COM29"
 
     with pytest.raises(ValueError, match="stm32"):
         o.Board.discover(transport="esb", device_type="esp32")

@@ -52,6 +52,11 @@ class DongleBoardInfo:
     id: str
     port: str
     rssi_dbm: int | None = None
+    owner: Literal["idle", "ble", "esb", "draining"] | None = None
+
+    @property
+    def is_occupied(self) -> bool:
+        return self.owner is not None and self.owner != "idle"
 
     @property
     def endpoint(self) -> str:
@@ -463,6 +468,7 @@ class Board:
                         id=board["id"],
                         port=board["port"],
                         rssi_dbm=board.get("rssi_dbm"),
+                        owner=board.get("owner"),
                     )
                     for board in item.get("boards", ())
                 ),

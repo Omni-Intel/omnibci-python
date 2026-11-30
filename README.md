@@ -1,6 +1,6 @@
 # OmniBCI Python
 
-当前开发分支基于 `omnibci-sdk` 0.5.2（提交 `08ba23dd8f8684bb57fb040dba4d266ab99d265a`），STM32/E73 托管会话位于 SDK 中，绑定只保留语言接口与数据转换。此次更新的验证以离线测试为准；下文旧 SDK 的实机记录不代表此提交已经实机验证。
+当前开发分支基于 `omnibci-sdk` 0.5.3（提交 `78a3418a3eac7e5a396829ad61bfebcac3af4c51`），STM32/E73 托管会话位于 SDK 中，绑定只保留语言接口与数据转换。此次更新的验证以离线测试为准；下文旧 SDK 的实机记录不代表此提交已经实机验证。
 
 独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（250 Hz），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
@@ -45,7 +45,7 @@ USB 8/32 导短时实机采集记录对应迁移前的 SDK 提交 `54fbad405c05b
 从 [Release](https://github.com/Omni-Intel/omnibci-python/releases/latest) 下载匹配平台的 wheel 后安装：
 
 ```sh
-python -m pip install path/to/omnibci-0.3.1-cp311-abi3-win_amd64.whl
+python -m pip install path/to/omnibci-0.3.2-cp311-abi3-win_amd64.whl
 ```
 
 串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
