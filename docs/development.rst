@@ -75,7 +75,7 @@ The 26 device-state regressions formerly in this binding are retained in SDK
 unit tests. Python keeps snapshot JSON conversion and the same language API,
 with ``Stm32Config.sample_rate_hz`` supporting 250, 500, and 1000 Hz from
 ``omnibci-sdk`` 0.5.3.
-The SDK pin is ``78a3418a3eac7e5a396829ad61bfebcac3af4c51``.
+The SDK pin is ``19f767dc0d50887be3b5ee5ef249283b5d22e478``.
 
 Validation: 2 binding Rust tests, strict all-target clippy, a rebuilt native
 extension, and 186 offline Python tests passed (1 hardware test skipped).
