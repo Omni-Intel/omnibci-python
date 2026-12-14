@@ -954,9 +954,7 @@ class Board:
                 raw_val = ch_values[channel]
                 is_clipped = bool(ch_clipped & bit)
                 is_open = (
-                    is_clipped
-                    or raw_val is None
-                    or raw_val >= open_threshold_kohm
+                    is_clipped or raw_val is None or raw_val >= open_threshold_kohm
                 )
                 connected_val = None if is_open else raw_val
                 raw_values[channel] = raw_val
