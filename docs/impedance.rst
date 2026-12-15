@@ -103,3 +103,29 @@ LOFF 以 ±6 nA 交替激励，基波峰值为 ``4 * 6 / pi`` nA；拟合幅值�
 .. code-block:: python
 
    result = board.measure_impedance(window_seconds=8.0, timeout=15.0)
+
+ESP32 自动逐通道扫描（适配 ``dual-stack_v0.25.4``）
+----------------------------------------------------
+
+ESP32 8 通道硬件共用一条 ``SRB1`` 回流路径，同时开启多路 LOFF 激励会抬高已接通道读数，
+且 ``dual-stack_v0.25.4`` 固件不支持采集中实时 ``0xA9`` 读回校验。
+:py:meth:`omnibci.Board.scan_impedance_esp32` 按 **停采 → 关闭 BIAS → 单通道 0xA9 激励
+→ 启动采集并丢弃前 64 点起稳帧 → 停采关闭 LOFF 并恢复 BIAS → 切换下一通道** 的顺序
+逐个扫描所有选中通道，返回 :py:class:`omnibci.ImpedanceScanResult`：
+
+.. code-block:: python
+
+   from omnibci import Board
+
+   with Board.connect("serial://COM5") as board:
+       result = board.scan_impedance_esp32(
+           on_channel=lambda ch, val, is_open, is_clipped: print(
+               f"CH{ch}:", "未接" if is_open else f"{val:.1f} kOhm"
+           ),
+       )
+       print(f"open_mask=0x{result.open_mask:02X}")
+
+默认每通道采样 ``1.5`` 秒、丢弃前 ``64`` 个起稳样本，单通道读数 ``>= 300 kOhm``、
+出现满量程削顶或无有效载波时归类为开路（``open_mask`` 对应位置 1，``values_kohm`` 为 ``None``，
+原始拟合值仍保留在 ``raw_values_kohm``）。命令行示例见 ``examples/impedance.py``（默认启用
+``--auto-scan``，传 ``--rounds 0`` 可持续多轮扫描直至 ``Ctrl+C``）。

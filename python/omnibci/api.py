@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from typing import Iterator, Literal
+from typing import Callable, Iterator, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -392,6 +392,32 @@ class ImpedanceResult:
     series_kohm: float
     values_kohm: tuple[float | None, ...]
     clipped_mask: int
+
+
+@dataclass(frozen=True)
+class ImpedanceScanResult:
+    """One ESP32 automatic per-channel impedance scan round.
+
+    Each selected enabled channel is measured individually (stop -> disable
+    BIAS -> single-channel 0xA9 LOFF -> start -> settled window -> stop ->
+    disable LOFF -> restore BIAS) to avoid shared-SRB1 cross-channel inflation
+    and remain compatible with ``dual-stack_v0.25.4`` firmware.
+
+    ``values_kohm`` has 8 entries: connected channels below
+    ``open_threshold_kohm`` report their estimated impedance in kOhm, while
+    open, clipped, invalid, or unselected channels are ``None``.
+    ``raw_values_kohm`` retains the unthresholded per-channel kOhm estimates
+    before open classification. ``open_mask`` marks channels classified as open
+    (>= ``open_threshold_kohm``, full-scale clipped, or missing valid carrier).
+    """
+
+    mask: int
+    series_kohm: float
+    values_kohm: tuple[float | None, ...]
+    raw_values_kohm: tuple[float | None, ...]
+    open_mask: int
+    clipped_mask: int
+    open_threshold_kohm: float = impedance.ESP32_SCAN_OPEN_KOHM
 
 
 class PartialReadError(_native.DeviceTimeoutError):
@@ -784,6 +810,172 @@ class Board:
                 clipped_mask=clipped_mask,
             )
 
+    def scan_impedance_esp32(
+        self,
+        *,
+        mask: int | None = None,
+        series_kohm: float | None = None,
+        window_seconds: float = impedance.ESP32_SCAN_WINDOW_SECONDS,
+        settle_samples: int = impedance.ESP32_SCAN_SETTLE_SAMPLES,
+        open_threshold_kohm: float = impedance.ESP32_SCAN_OPEN_KOHM,
+        timeout: float = 15.0,
+        on_channel: Callable[[int, float | None, bool, bool], None] | None = None,
+    ) -> ImpedanceScanResult:
+        """Automatically scan ESP32 channels one by one, compatible with ``dual-stack_v0.25.4``.
+
+        All 8 inputs on the ESP32 board share a single SRB1 return path, so
+        enabling multiple LOFF sources simultaneously inflates connected
+        readings, and ``dual-stack_v0.25.4`` does not support verified live
+        ``0xA9`` updates while streaming. This method measures each selected
+        enabled channel in isolation using the confirmed stop -> BIAS-off ->
+        single-channel ``0xA9`` -> start -> settled window -> stop -> LOFF-off
+        -> BIAS-restore sequence.
+
+        For each channel, the first ``settle_samples`` frames (default 64,
+        8 carrier cycles at 250 SPS) are discarded before fitting the remaining
+        window. Channels with full-scale clipping, no valid carrier, or
+        impedance ``>= open_threshold_kohm`` (default 300 kOhm) are marked in
+        ``open_mask`` and reported as ``None`` in ``values_kohm``.
+
+        If ``on_channel`` is provided, it is invoked after each channel
+        completes with ``(channel_1based, value_kohm_or_none, is_open, is_clipped)``.
+        The board stays ready after the scan; call ``start()`` to resume EEG.
+        """
+        if (
+            isinstance(window_seconds, bool)
+            or not isinstance(window_seconds, (int, float))
+            or not math.isfinite(window_seconds)
+            or not 1.0 <= window_seconds <= 60.0
+        ):
+            raise ValueError("window_seconds must be finite and within [1, 60] seconds")
+        window_seconds = float(window_seconds)
+        if type(settle_samples) is not int or settle_samples < 0:
+            raise ValueError("settle_samples must be a non-negative integer")
+        if (
+            isinstance(open_threshold_kohm, bool)
+            or not isinstance(open_threshold_kohm, (int, float))
+            or not math.isfinite(open_threshold_kohm)
+            or open_threshold_kohm <= 0.0
+        ):
+            raise ValueError("open_threshold_kohm must be finite and positive")
+        open_threshold_kohm = float(open_threshold_kohm)
+        timeout = _timeout(timeout)
+        if mask is not None and (type(mask) is not int or not 0 <= mask <= 0xFF):
+            raise ValueError("mask must be an integer in [0, 255]")
+        if series_kohm is not None and (
+            isinstance(series_kohm, bool)
+            or not isinstance(series_kohm, (int, float))
+            or not math.isfinite(series_kohm)
+            or not 0.0 <= series_kohm <= 1000.0
+        ):
+            raise ValueError("series_kohm must be finite and within [0, 1000]")
+
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != "esp32":
+                raise _native.ConfigurationError(
+                    "ESP32 per-channel impedance scan requires an ESP32 board"
+                )
+            original = self.get_config()
+            if not isinstance(original, FrontendConfig) or not original.verified:
+                raise _native.InvalidStateError(
+                    "frontend configuration has not been confirmed"
+                )
+            if original.mode not in _IMPEDANCE_MODES:
+                raise _native.ConfigurationError(
+                    "impedance requires both_bias, eeg or no_bias mode"
+                )
+            effective_mask = (
+                original.enabled_mask if mask is None else mask
+            ) & original.enabled_mask
+            if effective_mask == 0:
+                raise ValueError("mask must select at least one enabled channel")
+            if series_kohm is None:
+                resolved_series = (
+                    impedance.LEAD_OFF_SERIES_SRB2_KOHM
+                    if original.reference == "srb2"
+                    else impedance.LEAD_OFF_SERIES_SRB1_KOHM
+                )
+            else:
+                resolved_series = float(series_kohm)
+            measurement = replace(original, bias_mask=0)
+
+            values: list[float | None] = [None] * 8
+            raw_values: list[float | None] = [None] * 8
+            open_mask = 0
+            clipped_mask = 0
+
+            for channel in range(8):
+                bit = 1 << channel
+                if effective_mask & bit == 0:
+                    continue
+                excitation_started = False
+                try:
+                    self._stop_before_impedance()
+                    self._pending.clear()
+                    excitation_started = True
+                    self.configure(measurement)
+                    if self.get_config() != measurement:
+                        raise _native.ConfigurationError(
+                            "impedance measurement configuration readback does not match"
+                        )
+                    self._set_lead_off(bit)
+                    self.start()
+                    window = self._collect_impedance_window(
+                        timeout,
+                        window_seconds,
+                        settle_samples=settle_samples,
+                    )
+                    self._stop_impedance_acquisition()
+                except BaseException as primary:
+                    self._cleanup_impedance_esp32(original, primary, excitation_started)
+                    raise
+                try:
+                    self._discard_impedance_tail()
+                    self._set_lead_off(0)
+                    self.configure(original)
+                    if self.get_config() != original:
+                        raise _native.TransportError(
+                            "restored frontend configuration readback does not match"
+                        )
+                except BaseException as primary:
+                    self._cleanup_impedance_esp32(original, primary, True)
+                    raise
+
+                ch_values, ch_clipped = impedance.estimate_impedance_kohm(
+                    window.eeg_uv,
+                    window.raw_counts,
+                    window.sequence,
+                    window.valid,
+                    mask=bit,
+                    series_kohm=resolved_series,
+                    sample_rate_hz=window.sample_rate_hz,
+                )
+                raw_val = ch_values[channel]
+                is_clipped = bool(ch_clipped & bit)
+                is_open = (
+                    is_clipped or raw_val is None or raw_val >= open_threshold_kohm
+                )
+                connected_val = None if is_open else raw_val
+                raw_values[channel] = raw_val
+                values[channel] = connected_val
+                if is_clipped:
+                    clipped_mask |= bit
+                if is_open:
+                    open_mask |= bit
+                if on_channel is not None:
+                    on_channel(channel + 1, connected_val, is_open, is_clipped)
+
+            return ImpedanceScanResult(
+                mask=effective_mask,
+                series_kohm=resolved_series,
+                values_kohm=tuple(values),
+                raw_values_kohm=tuple(raw_values),
+                open_mask=open_mask,
+                clipped_mask=clipped_mask,
+                open_threshold_kohm=open_threshold_kohm,
+            )
+
     def _measure_impedance_stm32(
         self,
         *,
@@ -915,16 +1107,21 @@ class Board:
             )
 
     def _collect_impedance_window(
-        self, timeout: float, window_seconds: float = 4.0
+        self,
+        timeout: float,
+        window_seconds: float = 4.0,
+        *,
+        settle_samples: int = 0,
     ) -> SampleBatch:
         deadline = time.monotonic() + timeout
         parts: list[SampleBatch] = []
         slots = 0
+        total_slots = 0
         first_index = 0
         while True:
             if parts:
                 last_index = int(parts[-1].sample_indices[-1])
-                if last_index - first_index + 1 >= slots:
+                if last_index - first_index + 1 >= total_slots:
                     break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -948,7 +1145,17 @@ class Board:
                     raise _native.TransportError(
                         "STM32 impedance window has an invalid sample rate"
                     )
-                slots = math.ceil(batch.sample_rate_hz * window_seconds)
+                requested_slots = math.ceil(batch.sample_rate_hz * window_seconds)
+                if settle_samples > 0:
+                    total_slots = max(
+                        requested_slots,
+                        batch.sample_rate_hz * impedance.MIN_VALID_SAMPLES_PER_SECOND
+                        + settle_samples,
+                    )
+                    slots = total_slots - settle_samples
+                else:
+                    total_slots = requested_slots
+                    slots = requested_slots
                 first_index = int(batch.sample_indices[0])
             parts.append(batch)
         combined = _combine(parts)
