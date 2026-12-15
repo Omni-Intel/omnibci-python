@@ -85,6 +85,24 @@ Board
 
       估计方法、样本要求和限制见 :doc:`stm32` 的“阻抗测量”一节。
 
+   .. py:method:: scan_impedance_esp32(*, mask: int | None = None, series_kohm: float | None = None, window_seconds: float = 1.5, settle_samples: int = 64, open_threshold_kohm: float = 300.0, timeout: float = 15.0, on_channel=None) -> ImpedanceScanResult
+
+      逐个扫描 ESP32 上选中且已启用的通道，兼容 ``dual-stack_v0.25.4``。每个通道单独开启 31.25 Hz LOFF，避免共用 SRB1 时多路同时激励抬高读数。扫描后恢复原配置，设备保持停止。
+
+      :param mask: 8 位通道掩码，与 ``enabled_mask`` 取交集。省略时使用全部已启用通道。
+      :param series_kohm: 串联电阻补偿，范围 0–1000 kΩ。SRB1 默认 9.98 kΩ，SRB2 默认 4.40 kΩ。
+      :param window_seconds: 单通道采集时长，范围 1–60 秒，默认 1.5 秒。丢弃起稳帧后至少保留 1 秒拟合窗口。
+      :param settle_samples: 每通道拟合前丢弃的起稳样本数，非负整数，默认 64 个样本。
+      :param open_threshold_kohm: 开路阈值，须为有限正数，默认 300 kΩ。达到或超过该值时计入 ``open_mask``。
+      :param timeout: 单通道采集超时，须大于 0 且不超过 60 秒，默认 15 秒。LOFF 启停与配置恢复使用独立超时。
+      :param on_channel: 每个选中通道完成后以 ``(channel, value_kohm, is_open, is_clipped)`` 调用。通道编号为 1–8，开路时 ``value_kohm`` 为 ``None``。
+      :raises ValueError: 参数无效，或未选中任何已启用通道。
+      :raises ConfigurationError: 设备类型、工作模式或测量配置读回不符合要求。
+      :raises InvalidStateError: 前端配置未确认，或设备状态不允许测量。
+      :raises OmniBCIError: 停止、采集、LOFF 控制或恢复失败。无法确认 LOFF 关闭或配置恢复时，异常附带说明，Board 会关闭。
+
+      扫描流程、开路判定与示例见 :doc:`impedance`。
+
    .. py:method:: iter_batches(samples: int | None = None, *, timeout: float = 2.0) -> Iterator[SampleBatch]
 
       持续调用 :py:meth:`read` 的迭代器，每次读取有独立的 timeout 预算。
@@ -365,6 +383,51 @@ ImpedanceResult
       :type: int
 
       窗口内出现 ADS1299 满量程码的已选通道掩码。
+
+ImpedanceScanResult
+-------------------
+
+.. py:class:: ImpedanceScanResult(mask, series_kohm, values_kohm, raw_values_kohm, open_mask, clipped_mask, open_threshold_kohm=300.0)
+
+   :py:meth:`Board.scan_impedance_esp32` 返回的不可变结果数据类。
+
+   .. py:attribute:: mask
+      :type: int
+
+      本次实际扫描的 8 位通道掩码，已与 ``enabled_mask`` 取交集。
+
+   .. py:attribute:: series_kohm
+      :type: float
+
+      本次补偿使用的串联电阻，单位 kΩ。
+
+   .. py:attribute:: values_kohm
+      :type: tuple[float | None, ...]
+
+      长度固定为 8 的元组，单位 kΩ。低于 ``open_threshold_kohm`` 的已接通道报告估计阻抗；
+      未选中、开路、削顶或无有效载波的通道为 None。
+
+   .. py:attribute:: raw_values_kohm
+      :type: tuple[float | None, ...]
+
+      长度固定为 8 的元组，保留开路阈值判定前的原始拟合阻抗估计（单位 kΩ）；
+      未选中、削顶或有效样本不足 1 秒的通道为 None。
+
+   .. py:attribute:: open_mask
+      :type: int
+
+      本次扫描判为开路的已选通道掩码（拟合阻抗 ``>= open_threshold_kohm``、
+      满量程削顶或无有效载波）。
+
+   .. py:attribute:: clipped_mask
+      :type: int
+
+      窗口内出现 ADS1299 满量程码的已选通道掩码。
+
+   .. py:attribute:: open_threshold_kohm
+      :type: float
+
+      本次开路判定使用的阻抗阈值，单位 kΩ，默认 ``300.0``。
 
 SampleBatch
 -----------
