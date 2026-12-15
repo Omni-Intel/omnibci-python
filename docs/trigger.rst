@@ -40,7 +40,7 @@ STM32 32.2.4 在启动稳定后将 EEG 与触发时间统一到 ADS 参考的单
 ``mcumgr stat clock`` 确认 ``ready=1``。Board 没有此诊断的查询 API，
 仅等待一秒不能证明已稳定；此时间也不代表 UTC 或主机时钟校准。
 启动偏移、参考丢失、ISR 延迟和物理精度限制见
-`固件时钟契约 <https://github.com/Omni-Intel/omnibci-firmware-stm32/blob/main/stm32/TIMING.md>`_。
+`固件时钟契约 <https://github.com/Omni-Intel/omnibci-fw-stm32/blob/main/stm32/TIMING.md>`_。
 
 双队列与关闭边界
 ----------------
@@ -122,6 +122,6 @@ generation=0 的事件。每次创建独立解析器；CRC 错误和末尾半包
 同锚点多事件、事件单独到达与拆包、有界队列溢出和 stop/start。
 
 相关设备侧测试摘要、固件身份与复现步骤保存在
-`固件验证索引 <https://github.com/Omni-Intel/omnibci-firmware-stm32/blob/a20876d6131ecbf51e4eda595f92f866303d99cf/docs/validation/README.md>`_；
+`固件验证索引 <https://github.com/Omni-Intel/omnibci-fw-stm32/blob/a20876d6131ecbf51e4eda595f92f866303d99cf/docs/validation/README.md>`_；
 它们与绑定专属测试范围不同，不能互相替代。以上均为已有证据，本次文档整理
 未新增硬件验收。
