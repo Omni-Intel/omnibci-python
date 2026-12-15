@@ -73,7 +73,7 @@ def eeg_window():
 
 
 @contextmanager
-def serial_peer(version, *, restored=True):
+def serial_peer(version, *, restored=True, respond=firmware_reply):
     master, slave = os.openpty()
     done = Event()
     commands = []
@@ -102,7 +102,7 @@ def serial_peer(version, *, restored=True):
                     with_xor(bytes([0xBC, 67, 1, 0, 0, 255, bias, 0, *([24] * 8), 1])),
                 )
             elif cmd[0] == 0xB0:
-                info, reply = firmware_reply(cmd, exited, restored)
+                info, reply = respond(cmd, exited, restored)
                 commands.append(info)
                 exited |= info[0] == 8
                 os.write(master, reply[:12])
@@ -185,3 +185,28 @@ def test_esp32_v0262_serial_scan_uses_a9_and_restores_bias():
             assert board.snapshot.state == "ready"
             assert board.get_config().bias_mask == 0x35
     assert commands == [("bias", 0), ("loff", 1), ("loff", 0), ("bias", 0x35)]
+
+
+def test_esp32_scan_timeout_cannot_return_before_exit_fault_is_published():
+    def stalled(request, exited, restored):
+        info, reply = firmware_reply(request, exited, restored)
+        op, scan_id, _, _ = info
+        if op == 3 and scan_id:
+            # No complete round before the scan deadline. After EXIT, keep
+            # reporting EXITING until the independent restore deadline expires.
+            body = bytearray(reply[:-2])
+            body[4], body[6], body[16] = 24 if exited else 22, 1, 0
+            body[28:35] = bytes([5 if exited else 3, 0, 0, 0, 0, 0, 1])
+            reply = with_crc(body)
+        return info, reply
+
+    with serial_peer("V0.26.3", respond=stalled) as (endpoint, commands):
+        with o.Board.connect(endpoint, timeout=5) as board:
+            with pytest.raises(o.DeviceTimeoutError) as caught:
+                board.scan_impedance_esp32(mask=5, timeout=0.3)
+            assert any("session closed" in note for note in caught.value.__notes__)
+            with pytest.raises(o.DisconnectedError):
+                board.start()
+    ops = [cmd[0] for cmd in commands]
+    assert ops.count(8) == 1
+    assert set(ops) == {3, 7, 8}

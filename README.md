@@ -1,6 +1,6 @@
 # OmniBCI Python
 
-OmniBCI Python 0.3.3 使用 [omnibci-sdk 0.5.4](https://github.com/Omni-Intel/omnibci-sdk/commit/61ff5ce5d64bbdb791eaee618f5a46412493e3ba)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
+OmniBCI Python 0.3.3 使用 [omnibci-sdk 0.5.4](https://github.com/Omni-Intel/omnibci-sdk/commit/706161a63847fd488906e86d8a6bc09ff42749cc)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
 
 独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（250 Hz），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
