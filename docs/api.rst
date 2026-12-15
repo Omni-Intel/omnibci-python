@@ -69,8 +69,8 @@ Board
 
    .. py:method:: measure_impedance(*, mask: int | None = None, series_kohm: float | None = None, window_seconds: float = 4.0, timeout: float = 15.0) -> ImpedanceResult
 
-      在 ESP32 或 STM32 上完成一次 8/32 导阻抗测量：确认配置、停止采集、关闭 BIAS 回授、
-      在选中通道开启 31.25 Hz LOFF、采集指定时长（默认 4 秒）、停止并恢复原配置（LOFF 关闭）。
+      在 ESP32 或 STM32 上完成一次显式主机侧 8/32 导同时阻抗测量：确认配置、停止采集、关闭 BIAS 回授、
+      在选中通道开启 31.25 Hz LOFF（ESP32 上仍为显式主机 ``0xA9`` 控制，不自动选择板端扫描）、采集指定时长（默认 4 秒）、停止并恢复原配置（LOFF 关闭）。
       整个事务持有 Board 锁；返回后设备处于 ready，不自动恢复 EEG。
 
       :param mask: 8 或 32 位通道掩码，与 ``enabled_mask`` 取交集；省略时使用全部已启用通道。
@@ -83,25 +83,28 @@ Board
       :raises OmniBCIError: 停止、采集或恢复失败。无法确认 LOFF 关闭时，原异常
          附带说明该硬件状态未确认的 note，并关闭 Board。
 
-      估计方法、样本要求和限制见 :doc:`stm32` 的“阻抗测量”一节。
+      估计方法、样本要求和限制见 :doc:`stm32` 的“阻抗测量”一节与 :doc:`impedance`。
 
    .. py:method:: scan_impedance_esp32(*, mask: int | None = None, series_kohm: float | None = None, window_seconds: float = 1.5, settle_samples: int = 64, open_threshold_kohm: float = 300.0, timeout: float = 15.0, on_channel=None) -> ImpedanceScanResult
 
-      逐个扫描 ESP32 上选中且已启用的通道，兼容 ``dual-stack_v0.25.4``。每个通道单独开启 31.25 Hz LOFF，避免共用 SRB1 时多路同时激励抬高读数。扫描后恢复原配置，设备保持停止。
+      根据固件能力自动选择板端或主机逐通道扫描。8CH legacy 和 EEG-8-V1 从 V0.26.3 起经身份核验及只读
+      ``STATUS`` 探测成功后使用板端扫描，仅支持 SRB1。EEG-8-V2 支持 SRB1 和 SRB2。
+      旧版或未确认支持的设备使用主机 ``0xA9``。发送 ``ENTER`` 后失败会直接抛出异常，
+      不会转为主机测量。成功返回时已恢复原配置，采集保持停止。
 
       :param mask: 8 位通道掩码，与 ``enabled_mask`` 取交集。省略时使用全部已启用通道。
       :param series_kohm: 串联电阻补偿，范围 0–1000 kΩ。SRB1 默认 9.98 kΩ，SRB2 默认 4.40 kΩ。
-      :param window_seconds: 单通道采集时长，范围 1–60 秒，默认 1.5 秒。丢弃起稳帧后至少保留 1 秒拟合窗口。
-      :param settle_samples: 每通道拟合前丢弃的起稳样本数，非负整数，默认 64 个样本。
+      :param window_seconds: 仅作用于主机 ``0xA9`` 路径的单通道采集时长，范围 1–60 秒，默认 1.5 秒（丢弃起稳帧后至少保留 1 秒拟合窗口）。板端窗口由固件决定。
+      :param settle_samples: 仅作用于主机 ``0xA9`` 路径的每通道起稳丢弃样本数，非负整数，默认 64 个样本。板端窗口由固件决定。
       :param open_threshold_kohm: 开路阈值，须为有限正数，默认 300 kΩ。达到或超过该值时计入 ``open_mask``。
-      :param timeout: 单通道采集超时，须大于 0 且不超过 60 秒，默认 15 秒。LOFF 启停与配置恢复使用独立超时。
-      :param on_channel: 每个选中通道完成后以 ``(channel, value_kohm, is_open, is_clipped)`` 调用。通道编号为 1–8，开路时 ``value_kohm`` 为 ``None``。
+      :param timeout: 超时秒数，须大于 0 且不超过 60 秒，默认 15 秒。板端路径为整轮扫描预算（另留最多 6 秒用于退出）；主机 ``0xA9`` 路径按每通道计，LOFF 启停与配置恢复使用独立超时。
+      :param on_channel: 回调函数，签名 ``(channel, value_kohm, is_open, is_clipped)``，通道编号为 1–8，开路时 ``value_kohm`` 为 ``None``。板端路径在整轮完成并确认恢复后按所选通道编号顺序回调；旧固件主机 ``0xA9`` 路径仍逐通道完成时回调。
       :raises ValueError: 参数无效，或未选中任何已启用通道。
-      :raises ConfigurationError: 设备类型、工作模式或测量配置读回不符合要求。
+      :raises ConfigurationError: 设备类型、工作模式、测量配置读回不符合要求，或确认支持板端扫描的 8CH legacy/V1 设备在 ``srb2`` 下调用。
       :raises InvalidStateError: 前端配置未确认，或设备状态不允许测量。
-      :raises OmniBCIError: 停止、采集、LOFF 控制或恢复失败。无法确认 LOFF 关闭或配置恢复时，异常附带说明，Board 会关闭。
+      :raises OmniBCIError: 停止、板端扫描执行/退出、采集、LOFF 控制或恢复失败。无法确认退出、LOFF 关闭或配置恢复时，异常附带说明，Board 会关闭。
 
-      扫描流程、开路判定与示例见 :doc:`impedance`。
+      路径选择、参数差异、开路判定与示例见 :doc:`impedance`。
 
    .. py:method:: iter_batches(samples: int | None = None, *, timeout: float = 2.0) -> Iterator[SampleBatch]
 

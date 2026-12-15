@@ -30,21 +30,25 @@
 ``uv sync --locked --all-extras --no-install-project``，待工具依赖安装完成后再执行
 完整的 ``uv sync --locked --all-extras``。两步使用同一锁文件和项目环境。
 
-SDK 升级验证
-------------
+SDK 升级与历史实机记录
+----------------------
+
+当前版本 ``0.3.3`` 固定 ``omnibci-sdk`` 0.5.4（提交 ``61ff5ce5d64bbdb791eaee618f5a46412493e3ba``），
+为 :py:meth:`omnibci.Board.scan_impedance_esp32` 接入 ESP32 板端自动阻抗扫描与主机 ``0xA9`` 自动选择（详见 :doc:`impedance`）。
+本版尚未进行实板验证。以下为 Python 0.2.0 与 SDK 0.3.1 的历史记录。
 
 2026-10-29 升级到 SDK 0.3.1，固定提交 ``54fbad405c05bfef813f7acb323e5f0c73153092``。公开 Python API 与包版本 0.2.0 保持不变。阻抗测量继续使用停采、配置、采集及恢复流程；此次升级不新增自动型号识别或 live-LOFF 的 Python 参数。
 
 Windows 上 ``cargo test --locked`` 的 28 个原生测试及重新构建扩展后的 173 个 Python 离线测试通过；``cargo fmt --check``、严格 Clippy、Ruff 检查和格式检查通过。release abi3 wheel 与 sdist 构建及内容审计通过；wheel 在独立 Python 3.11 环境安装后，SDK 版本和 revision 与源码一致。固定 SDK 的 176 个单元测试和 10 个集成测试通过。
 
-使用本次构建连接 COM25 STM32 32.3.0 USB 32 导和 COM8 ESP32 dual-stack_v0.25.4 USB 8 导，分别完成配置确认、250 样本读取、数据形状检查、停止和关闭。另通过 ESP32 0.26.1（44:B1:76:47:32:7A）和 STM32 32.3.0 / E73 0.6.0（CD:FB:E9:DC:82:6E）的 BLE 发现、配置确认、250 样本读取、停止和关闭。该短时检查不覆盖阻抗激励、触发器或长时稳定性，也不代表 Linux/macOS 验收。历史触发测试见 :doc:`trigger`。
+该历史构建连接 COM25 STM32 32.3.0 USB 32 导和 COM8 ESP32 dual-stack_v0.25.4 USB 8 导，分别完成配置确认、250 样本读取、数据形状检查、停止和关闭。另通过 ESP32 0.26.1（44:B1:76:47:32:7A）和 STM32 32.3.0 / E73 0.6.0（CD:FB:E9:DC:82:6E）的 BLE 发现、配置确认、250 样本读取、停止和关闭。该历史短时检查仅对应 0.2.0 / SDK 0.3.1，不覆盖阻抗激励、触发器、后续版本或长时稳定性，也不代表 Linux/macOS 验收。历史触发测试见 :doc:`trigger`。
 
 源码与发布
 ----------
 
 SDK 子模块必须固定到可从远端获取的提交；只在本机存在的提交不能作为公开构建依赖。
 发布前核对 Python/Cargo/runtime 版本、SDK_REVISION、源提交、wheel SHA256 和 CI。
-``dev/32ch`` 推送与 PR 执行构建；只有版本 tag 在所有平台通过后发布 GitHub Release。
+推送到 ``master``、``dev/*`` 和提交 PR 时会触发 CI。仅版本标签（如 ``v0.3.3``）在所有平台验证通过后发布 GitHub Release。
 软件测试不会自动连接或刷写硬件。
 
 实机测试需要用户显式设置 ``OMNIBCI_TEST_ENDPOINT``；STM32 还需设置
@@ -67,16 +71,13 @@ Sphinx 只验证文档语法和交叉引用，不替代采集测试。
 
 STM32/E73 会话在可能开启 LOFF 时发生故障，会先尝试确认停止，再提交 LOFF=0 配置并等待匹配确认，之后释放连接。后台清理上限为 10 秒，显式关闭还受调用者超时限制。原始故障始终保留，清理不能恢复采集；若连接已断或确认缺失，仍报告激励关闭未确认。回归测试覆盖队列溢出、丢失确认、清理前及清理期间到达的旧 ACK，以及关闭期限。CC 使用 DeepSeek deepseek-flash[1m] 参与审查和实现，Codex 复核并修复 ACK 顺序边界。
 
-Shared managed-session migration
---------------------------------
+托管会话迁移与 SDK 基线记录
+---------------------------
 
-STM32/E73 ownership now comes from ``omnibci_sdk::session::Stm32Device``.
-The 26 device-state regressions formerly in this binding are retained in SDK
-unit tests. Python keeps snapshot JSON conversion and the same language API,
-with ``Stm32Config.sample_rate_hz`` supporting 250, 500, and 1000 Hz from
-``omnibci-sdk`` 0.5.3.
-The SDK pin is ``19f767dc0d50887be3b5ee5ef249283b5d22e478``.
+STM32/E73 会话所有权由 ``omnibci_sdk::session::Stm32Device`` 统一提供，原绑定中的
+26 项设备状态回归保留在 SDK 单元测试中；Python 绑定保留快照 JSON 转换与语言接口，
+``Stm32Config.sample_rate_hz`` 支持 250 / 500 / 1000 Hz。
 
-Validation: 2 binding Rust tests, strict all-target clippy, a rebuilt native
-extension, and 186 offline Python tests passed (1 hardware test skipped).
-No real devices were opened; earlier hardware records do not validate this pin.
+* **历史记录（0.3.2 / SDK 0.5.3）**：固定提交 ``19f767dc0d50887be3b5ee5ef249283b5d22e478``。
+  2 项绑定 Rust 测试、严格全目标 Clippy、重建原生扩展及 186 项 Python 离线测试通过
+  （1 项实机测试跳过）；未打开实机，更早的历史实机记录不验证该提交。

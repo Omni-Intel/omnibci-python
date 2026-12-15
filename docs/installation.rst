@@ -13,16 +13,12 @@
 安装 wheel
 ----------
 
-``dev/32ch`` 开发构建使用分支 CI artifacts 或本机构建的 wheel；未发布 tag 前，
-不要把文档中的 0.3.2 文件名理解为已存在正式 Release。
-
 从 `GitHub Releases <https://github.com/Omni-Intel/omnibci-python/releases>`_
-下载匹配操作系统、CPU 架构和 Python 的 wheel。以下为 Windows x86-64 示例，
-将路径替换为下载文件：
+下载匹配操作系统和 CPU 架构的 wheel。以下以 Windows x86-64 为例，请将命令中的路径替换为下载文件的实际路径。
 
 .. code-block:: console
 
-   python -m pip install path/to/omnibci-0.3.2-cp311-abi3-win_amd64.whl
+   python -m pip install path/to/omnibci-0.3.3-cp311-abi3-win_amd64.whl
    python -c "import omnibci; print(omnibci.__version__)"
 
 从源码安装
@@ -31,9 +27,11 @@
 源码构建需要 Rust/Cargo 和包含 SDK 子模块的完整源码。Windows 需要 MSVC C++
 Build Tools；Linux 需要 pkg-config、libudev-dev 和 libdbus-1-dev。
 
+默认分支为 ``master``。要构建特定版本，可将分支名替换为对应标签，例如 ``v0.3.3``。
+
 .. code-block:: console
 
-   git clone --branch dev/32ch --recurse-submodules https://github.com/Omni-Intel/omnibci-python.git
+   git clone --branch master --recurse-submodules https://github.com/Omni-Intel/omnibci-python.git
    cd omnibci-python
    uv sync --locked --all-extras
 

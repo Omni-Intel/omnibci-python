@@ -1,11 +1,14 @@
 阻抗测量
 ========
 
-:py:meth:`omnibci.Board.measure_impedance` 在 ESP32 + ADS1299 上执行一次
-8 通道电极阻抗测量，返回 :py:class:`omnibci.ImpedanceResult`。测量事务在
-Board 锁内完成：保存当前配置、停止采集、关闭 BIAS 反馈、通过原生 SDK 确认
-31.25 Hz LOFF 激励、读取指定时长（默认四秒）窗口、停止采集、确认关闭 LOFF，再恢复并校验原配置。
-测量结束后板子保持停止状态；需要继续 EEG 采集时必须显式调用 ``start()``。
+ESP32 + ADS1299 的 8 通道设备提供两种测量接口。
+
+* :py:meth:`omnibci.Board.scan_impedance_esp32` 自动选择板端或主机逐通道扫描，返回 :py:class:`omnibci.ImpedanceScanResult`。
+* :py:meth:`omnibci.Board.measure_impedance` 使用主机命令 ``0xA9`` 同时测量选中的通道，返回 :py:class:`omnibci.ImpedanceResult`。
+
+``measure_impedance()`` 会在 Board 锁内保存配置、停采并关闭 BIAS 反馈。
+SDK 确认开启 31.25 Hz LOFF 激励后，主机采集一个窗口（默认四秒），再停采、关闭激励并恢复原配置。
+测量后设备保持停止状态。调用 ``start()`` 可恢复 EEG 采集。
 
 基本用法
 --------
@@ -74,8 +77,7 @@ LOFF 以 ±6 nA 交替激励，基波峰值为 ``4 * 6 / pi`` nA；拟合幅值�
 每个通道至少需要一秒的有限有效样本。
 
 这些数值是按标称激励电流计算的阻抗估计，与 GUI 一致；电流容差、ADC 响应和
-电极特性会影响结果。本次仅完成离线算法及故障恢复验证，尚未进行已知电阻的
-实机标定。
+电极特性会影响结果。当前 0.3.3 / SDK 0.5.4 版本尚未进行实板验证及已知电阻标定。
 
 失败与恢复
 ----------
@@ -104,14 +106,33 @@ LOFF 以 ±6 nA 交替激励，基波峰值为 ``4 * 6 / pi`` nA；拟合幅值�
 
    result = board.measure_impedance(window_seconds=8.0, timeout=15.0)
 
-ESP32 自动逐通道扫描（适配 ``dual-stack_v0.25.4``）
-----------------------------------------------------
+ESP32 自动阻抗扫描
+------------------
 
-ESP32 8 通道硬件共用一条 ``SRB1`` 回流路径，同时开启多路 LOFF 激励会抬高已接通道读数，
-且 ``dual-stack_v0.25.4`` 固件不支持采集中实时 ``0xA9`` 读回校验。
-:py:meth:`omnibci.Board.scan_impedance_esp32` 按 **停采 → 关闭 BIAS → 单通道 0xA9 激励
-→ 启动采集并丢弃前 64 点起稳帧 → 停采关闭 LOFF 并恢复 BIAS → 切换下一通道** 的顺序
-逐个扫描所有选中通道，返回 :py:class:`omnibci.ImpedanceScanResult`：
+建议使用 :py:meth:`omnibci.Board.scan_impedance_esp32`。SDK 根据当前连接选择路径。
+
+* 8CH legacy 和 EEG-8-V1 从 V0.26.3 起支持板端扫描。SDK 核验设备身份后发送只读 ``STATUS`` 查询。USB 还需要设备声明 ``board=legacy`` 或 ``board=v1``。探测成功后仅支持 SRB1，使用 SRB2 会抛出 :py:exc:`omnibci.ConfigurationError`。
+* EEG-8-V2 的板端扫描支持 SRB1 和 SRB2。固件扫描所有已启用通道，返回值仅包含请求的通道。
+* 旧固件（包括 ``dual-stack_v0.25.4`` 和 V0.26.0 至 V0.26.2）、身份不明或未能确认支持的设备使用主机逐通道扫描。每次只为一个通道开启 ``0xA9`` 激励，避免共用 SRB1 时多路同时激励抬高读数。主机在每个通道测完后关闭激励并恢复 BIAS。
+
+一旦发送 ``ENTER``，扫描失败会抛出异常，不会再尝试 A9。只有确认激励已关闭且原配置已恢复后才会返回结果。
+如果无法确认恢复，Board 会关闭当前会话。成功后设备保持停采。
+
+窗口、超时与回调
+~~~~~~~~~~~~~~~~
+
+板端的测量窗口由固件决定。``timeout`` 限制整轮板端测量时间，另留最多 6 秒确认退出。
+整轮完成并恢复后，``on_channel`` 按通道编号从小到大回调。
+
+主机为每个通道单独计时，采集窗口 ``window_seconds`` 默认为 1.5 秒。
+主机丢弃前 ``settle_samples`` 个样本（默认 64 个）后至少保留一秒数据用于拟合，每个通道完成后立即回调。
+
+结果分类
+~~~~~~~~
+
+两条路径都返回 :py:class:`omnibci.ImpedanceScanResult`。默认串联电阻补偿为 SRB1 9.98 kΩ、SRB2 4.40 kΩ。
+设备报告开路、读数达到开路阈值（默认 300 kΩ）、满量程削顶或缺少有效载波时，``open_mask`` 对应位置 1，``values_kohm`` 中对应的值为 ``None``。
+``raw_values_kohm`` 只保留实际可用的阈值判断前读数。
 
 .. code-block:: python
 
@@ -125,7 +146,5 @@ ESP32 8 通道硬件共用一条 ``SRB1`` 回流路径，同时开启多路 LOFF
        )
        print(f"open_mask=0x{result.open_mask:02X}")
 
-默认每通道采样 ``1.5`` 秒、丢弃前 ``64`` 个起稳样本，单通道读数 ``>= 300 kOhm``、
-出现满量程削顶或无有效载波时归类为开路（``open_mask`` 对应位置 1，``values_kohm`` 为 ``None``，
-原始拟合值仍保留在 ``raw_values_kohm``）。命令行示例见 ``examples/impedance.py``（默认启用
-``--auto-scan``，传 ``--rounds 0`` 可持续多轮扫描直至 ``Ctrl+C``）。
+``examples/impedance.py`` 默认执行自动扫描。传入 ``--rounds 0`` 可持续扫描至按下 Ctrl+C。
+传入 ``--no-auto-scan`` 则显式调用 ``measure_impedance()``。

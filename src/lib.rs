@@ -43,6 +43,13 @@ fn duration(seconds: f64) -> PyResult<Duration> {
     }
     Ok(Duration::from_secs_f64(seconds))
 }
+fn esp32_mask(mask: &Bound<'_, PyAny>) -> PyResult<u8> {
+    let invalid = || PyValueError::new_err("mask must be an integer in [0, 255]");
+    if !mask.is_exact_instance_of::<PyInt>() {
+        return Err(invalid());
+    }
+    mask.extract::<u8>().map_err(|_| invalid())
+}
 fn component_json(firmware: omnibci_sdk::transport::ComponentFirmware) -> serde_json::Value {
     serde_json::json!({
         "version": firmware.version,
@@ -181,6 +188,7 @@ impl Backend {
         }
     }
 }
+type Esp32ImpedanceScan = (Vec<Option<f64>>, u32, u32);
 #[pyclass(frozen, module = "omnibci._native")]
 struct NativeDevice {
     device: Mutex<Option<Backend>>,
@@ -257,17 +265,37 @@ impl NativeDevice {
     }
     /// Enable or disable LOFF; success requires a fresh SDK readback confirmation.
     fn set_lead_off(&self, py: Python<'_>, mask: &Bound<'_, PyAny>, timeout: f64) -> PyResult<()> {
-        if !mask.is_exact_instance_of::<PyInt>() {
-            return Err(PyValueError::new_err("mask must be an integer in [0, 255]"));
-        }
-        let mask = mask
-            .extract::<u8>()
-            .map_err(|_| PyValueError::new_err("mask must be an integer in [0, 255]"))?;
+        let mask = esp32_mask(mask)?;
         let timeout = duration(timeout)?;
         self.with(py, |d| match d {
             Backend::Esp32(device) => device.set_lead_off(mask, timeout),
             Backend::Stm32(_) => Err(Error::InvalidConfig(
                 "use STM32 configuration for LOFF".into(),
+            )),
+        })
+    }
+    /// Run one firmware-owned ESP32 impedance scan; returns None to fall back to host A9.
+    fn scan_impedance_esp32(
+        &self,
+        py: Python<'_>,
+        mask: &Bound<'_, PyAny>,
+        series_kohm: f64,
+        timeout: f64,
+    ) -> PyResult<Option<Esp32ImpedanceScan>> {
+        let mask = esp32_mask(mask)?;
+        let timeout = duration(timeout)?;
+        self.with(py, |d| match d {
+            Backend::Esp32(device) => Ok(device
+                .scan_impedance_esp32(mask, series_kohm, timeout)?
+                .map(|scan| {
+                    (
+                        scan.values_kohm[..omnibci_sdk::ADS_CHANNELS].to_vec(),
+                        scan.open_mask | scan.unmeasured_mask,
+                        scan.clipped_mask,
+                    )
+                })),
+            Backend::Stm32(_) => Err(Error::InvalidConfig(
+                "ESP32 firmware impedance scan requires an ESP32 board".into(),
             )),
         })
     }
@@ -473,7 +501,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "19f767dc0d50887be3b5ee5ef249283b5d22e478")?;
+    m.add("SDK_REVISION", "61ff5ce5d64bbdb791eaee618f5a46412493e3ba")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",
@@ -544,7 +572,7 @@ mod config_tests {
                 revision: Some("012345abcdef".into()),
                 dirty: Some(true),
                 state: "available".into(),
-                protocol: "EEG V3 · Control V1".into(),
+                protocol: "EEG V3 路 Control V1".into(),
             }),
             e73: None,
             firmware: "STM32 32.1.0".into(),
@@ -559,7 +587,7 @@ mod config_tests {
         assert_eq!(value["stm32"]["revision"], "012345abcdef");
         assert_eq!(value["stm32"]["dirty"].as_bool(), Some(true));
         assert_eq!(value["stm32"]["state"], "available");
-        assert_eq!(value["stm32"]["protocol"], "EEG V3 · Control V1");
+        assert_eq!(value["stm32"]["protocol"], "EEG V3 路 Control V1");
         assert!(value["e73"].is_null());
     }
 }

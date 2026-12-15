@@ -133,6 +133,10 @@ class FakeDevice:
             raise o.InvalidStateError("lead-off requires a ready board")
         self.lead_off = mask
 
+    def scan_impedance_esp32(self, mask, series_kohm, timeout):
+        self.calls.append(("board_scan", (mask, series_kohm, timeout)))
+        return None  # Unverified firmware selects the existing host A9 sequence.
+
     def start(self, timeout):
         self.calls.append(("start", None))
         failure = self._failure(self.start_failures)
@@ -306,6 +310,7 @@ def test_measure_impedance_stops_measures_restores_and_discards_tail():
     assert calls[0] == "stop"
     assert calls.count("stop") == 2
     assert calls.count("start") == 1
+    assert "board_scan" not in calls
     configured = configure_calls(fake)
     assert configured[0]["bias_mask"] == 0
     assert configured[0]["enabled_mask"] == 0xFF
@@ -666,6 +671,8 @@ def test_scan_impedance_esp32_steps_single_channels_and_classifies_open():
     assert all(result.values_kohm[ch] is None for ch in range(3, 8))
 
     # Every 0xA9 write must be a single-channel mask followed by 0x00 while stopped.
+    assert control_calls(fake).count("board_scan") == 1
+    assert control_calls(fake).count("stop") == 6
     assert lead_off_calls(fake) == [0x01, 0x00, 0x02, 0x00, 0x04, 0x00]
     assert len(observed) == 3
     assert observed[0][0] == 1 and observed[0][2] is False and observed[0][3] is False
@@ -703,3 +710,123 @@ def test_scan_impedance_esp32_cleans_up_on_mid_scan_failure():
     assert lead_off_calls(fake) == [0x01, 0x00, 0x02, 0x00]
     assert board.get_config() == replace(DEFAULT_CONFIG, verified=True)
     assert fake.state == "ready"
+
+
+def test_firmware_scan_respects_enabled_subset_threshold_and_callbacks():
+    config = replace(
+        DEFAULT_CONFIG, enabled_mask=0x7F, bias_mask=0x35, mode="both_bias"
+    )
+    fake = FakeDevice(state="streaming", config=config)
+    board = o.Board(fake)
+    observed = []
+
+    def firmware(mask, series_kohm, timeout):
+        assert fake.state == "ready"
+        fake.calls.append(("board_scan", (mask, series_kohm, timeout)))
+        return ([12.5, 9.0, 300.0, None, None, 6.0, None, 2.0], 0x08, 0x10)
+
+    fake.scan_impedance_esp32 = firmware
+    result = board.scan_impedance_esp32(
+        mask=0xDD,
+        series_kohm=1.25,
+        timeout=7.5,
+        window_seconds=1,
+        on_channel=lambda *args: observed.append(args),
+    )
+    assert fake.calls == [("stop", None), ("board_scan", (0x5D, 1.25, 7.5))]
+    assert board.get_config() == replace(config, verified=True)
+    assert result.mask == 0x5D
+    assert result.values_kohm == (12.5,) + (None,) * 7
+    assert result.raw_values_kohm == (12.5, None, 300.0, None, None, None, None, None)
+    assert result.open_mask == 0x5C
+    assert result.clipped_mask == 0x10
+    assert observed == [
+        (1, 12.5, False, False),
+        (3, None, True, False),
+        (4, None, True, False),
+        (5, None, True, True),
+        (7, None, True, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reference", "expected_series"), [("srb1", 9.98), ("srb2", 4.40)]
+)
+def test_firmware_scan_uses_confirmed_reference_and_enabled_channels(
+    reference, expected_series
+):
+    config = replace(
+        DEFAULT_CONFIG, reference=reference, enabled_mask=0x81, bias_mask=0x81
+    )
+    fake = FakeDevice(state="ready", config=config)
+
+    def firmware(mask, series_kohm, timeout):
+        assert (mask, series_kohm, timeout) == (0x81, expected_series, 15.0)
+        return ([4.0] * 8, 0x80, 0)
+
+    fake.scan_impedance_esp32 = firmware
+    result = o.Board(fake).scan_impedance_esp32()
+    assert result.mask == 0x81
+    assert result.series_kohm == expected_series
+    assert result.values_kohm == (4.0,) + (None,) * 7
+    assert result.open_mask == 0x80
+    assert result.raw_values_kohm[-1] == 4.0
+    assert control_calls(fake) == ["stop"]
+
+
+@pytest.mark.parametrize(
+    "error_type", [o.ConfigurationError, o.DeviceTimeoutError, o.TransportError]
+)
+def test_firmware_scan_error_never_invokes_host_excitation(error_type):
+    fake = FakeDevice()
+    board = o.Board(fake)
+
+    def reject(*args):
+        raise error_type("scan failed")
+
+    fake.scan_impedance_esp32 = reject
+    with pytest.raises(error_type, match="scan failed"):
+        board.scan_impedance_esp32(mask=1)
+    assert control_calls(fake) == ["stop"]
+    assert board.snapshot.state == "ready"
+
+
+def test_firmware_restore_failure_closes_board_preserving_primary_error():
+    fake = FakeDevice()
+    board = o.Board(fake)
+
+    def fault(*args):
+        fake.state = "faulted"
+        raise o.TransportError("restore unconfirmed")
+
+    def close(timeout):
+        fake.calls.append(("close", None))
+        raise o.DisconnectedError("link lost")
+
+    fake.scan_impedance_esp32 = fault
+    fake.close = close
+    with pytest.raises(o.TransportError, match="restore unconfirmed") as caught:
+        board.scan_impedance_esp32(mask=5)
+    assert any("link lost" in note for note in caught.value.__notes__)
+    assert control_calls(fake) == ["stop", "close"]
+    with pytest.raises(o.DisconnectedError, match="closed"):
+        board.start()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mask": False},
+        {"mask": 0},
+        {"mask": 256},
+        {"series_kohm": float("nan")},
+        {"timeout": 0},
+        {"window_seconds": 0.5},
+        {"open_threshold_kohm": float("inf")},
+    ],
+)
+def test_invalid_scan_options_do_not_stop_or_probe(options):
+    fake = FakeDevice()
+    with pytest.raises(ValueError):
+        o.Board(fake).scan_impedance_esp32(**options)
+    assert fake.calls == []

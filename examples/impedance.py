@@ -1,7 +1,7 @@
 """ESP32 8-channel impedance measurement example.
 
 Examples:
-    # Default: automatic per-channel scan (matches dual-stack_v0.25.4 / GUI v0.6.3+878b85a)
+    # Firmware scan on supported boards, per-channel host A9 on older firmware
     python examples/impedance.py serial://COM5
 
     # Continuous multi-round auto-scan until Ctrl+C
@@ -34,30 +34,35 @@ def main() -> None:
     parser.add_argument("endpoint", help="serial://PORT or ble://KEY")
     parser.add_argument("--mask", type=lambda value: int(value, 0), default=None)
     parser.add_argument("--series-kohm", type=float, default=None)
-    parser.add_argument("--timeout", type=float, default=15.0)
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=15.0,
+        help="Seconds per firmware round or per host window (default 15, plus up to 6 for firmware EXIT)",
+    )
     parser.add_argument(
         "--auto-scan",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Scan enabled channels one by one (default: enabled, compatible with dual-stack_v0.25.4)",
+        help="Use firmware scanning when supported, otherwise per-channel host A9. Disable for simultaneous host A9.",
     )
     parser.add_argument(
         "--window-seconds",
         type=float,
         default=None,
-        help="Per-channel dwell (auto-scan default 1.5s) or single-shot window (default 4.0s)",
+        help="Host A9 window in seconds (1.5 per channel or 4.0 with --no-auto-scan). Firmware selects its own window.",
     )
     parser.add_argument(
         "--settle-samples",
         type=int,
         default=impedance.ESP32_SCAN_SETTLE_SAMPLES,
-        help="Startup frames discarded per channel during auto-scan (default: 64)",
+        help="Startup frames discarded per channel during host A9 auto-scan (default 64)",
     )
     parser.add_argument(
         "--open-threshold-kohm",
         type=float,
         default=impedance.ESP32_SCAN_OPEN_KOHM,
-        help="Open-electrode threshold in kOhm during auto-scan (default: 300.0)",
+        help="Open-electrode threshold in kOhm during auto-scan (default 300.0)",
     )
     parser.add_argument(
         "--rounds",

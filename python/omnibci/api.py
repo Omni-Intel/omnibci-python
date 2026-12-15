@@ -398,10 +398,9 @@ class ImpedanceResult:
 class ImpedanceScanResult:
     """One ESP32 automatic per-channel impedance scan round.
 
-    Each selected enabled channel is measured individually (stop -> disable
-    BIAS -> single-channel 0xA9 LOFF -> start -> settled window -> stop ->
-    disable LOFF -> restore BIAS) to avoid shared-SRB1 cross-channel inflation
-    and remain compatible with ``dual-stack_v0.25.4`` firmware.
+    The SDK selects a verified firmware round or host-side, single-channel
+    A9 measurements. Both paths preserve channel positions and return only
+    after excitation is off and the original configuration has been restored.
 
     ``values_kohm`` has 8 entries: connected channels below
     ``open_threshold_kohm`` report their estimated impedance in kOhm, while
@@ -679,7 +678,9 @@ class Board:
         Acquisition stays stopped. The window defaults to 4 seconds and accepts
         1 to 60 seconds, rounded up to whole samples; timeout is independent.
         ESP32 SRB2 defaults to 4.40 kOhm series compensation; otherwise 9.98.
-        The returned tuple has one entry per physical channel.
+        The returned tuple has one entry per physical channel. On ESP32 this
+        is the explicit host A9 path. Use scan_impedance_esp32() to select a
+        firmware-owned scan automatically when available.
         """
         measure = (
             self._measure_impedance_stm32
@@ -730,6 +731,18 @@ class Board:
             raise ValueError("window_seconds must be finite and within [1, 60] seconds")
         window_seconds = float(window_seconds)
         timeout = _timeout(timeout)
+        with self._lock:
+            original, mask, series_kohm = self._esp32_impedance_config(
+                mask, series_kohm
+            )
+            self._stop_for_esp32_impedance(original)
+            return self._measure_esp32_a9(
+                original, mask, series_kohm, window_seconds, timeout
+            )
+
+    def _esp32_impedance_config(
+        self, mask: int | None, series_kohm: float | None
+    ) -> tuple[FrontendConfig, int, float]:
         if mask is not None and (type(mask) is not int or not 0 <= mask <= 0xFF):
             raise ValueError("mask must be an integer in [0, 255]")
         if series_kohm is not None and (
@@ -740,75 +753,92 @@ class Board:
         ):
             raise ValueError("series_kohm must be finite and within [0, 1000]")
 
-        with self._lock:
-            self._ensure_open()
-            original = self.get_config()
-            if not isinstance(original, FrontendConfig) or not original.verified:
-                raise _native.InvalidStateError(
-                    "frontend configuration has not been confirmed"
-                )
-            if original.mode not in _IMPEDANCE_MODES:
-                raise _native.ConfigurationError(
-                    "impedance requires both_bias, eeg or no_bias mode"
-                )
-            effective_mask = (
-                original.enabled_mask if mask is None else mask
-            ) & original.enabled_mask
-            if effective_mask == 0:
-                raise ValueError("mask must select at least one enabled channel")
-            if series_kohm is None:
-                series_kohm = (
-                    impedance.LEAD_OFF_SERIES_SRB2_KOHM
-                    if original.reference == "srb2"
-                    else impedance.LEAD_OFF_SERIES_SRB1_KOHM
-                )
-            else:
-                series_kohm = float(series_kohm)
-            measurement = replace(original, bias_mask=0)
+        self._ensure_open()
+        if self._device_type != "esp32":
+            raise _native.ConfigurationError(
+                "ESP32 impedance scan requires an ESP32 board"
+            )
+        original = self.get_config()
+        if not isinstance(original, FrontendConfig) or not original.verified:
+            raise _native.InvalidStateError(
+                "frontend configuration has not been confirmed"
+            )
+        if original.mode not in _IMPEDANCE_MODES:
+            raise _native.ConfigurationError(
+                "impedance requires both_bias, eeg or no_bias mode"
+            )
+        effective_mask = (
+            original.enabled_mask if mask is None else mask
+        ) & original.enabled_mask
+        if effective_mask == 0:
+            raise ValueError("mask must select at least one enabled channel")
+        if series_kohm is None:
+            series_kohm = (
+                impedance.LEAD_OFF_SERIES_SRB2_KOHM
+                if original.reference == "srb2"
+                else impedance.LEAD_OFF_SERIES_SRB1_KOHM
+            )
+        else:
+            series_kohm = float(series_kohm)
+        return original, effective_mask, series_kohm
 
-            excitation_started = False
-            try:
-                self._stop_before_impedance()
-                self._pending.clear()
-                excitation_started = True
-                self.configure(measurement)
-                if self.get_config() != measurement:
-                    raise _native.ConfigurationError(
-                        "impedance measurement configuration readback does not match"
-                    )
-                self._set_lead_off(effective_mask)
-                self.start()
-                window = self._collect_impedance_window(timeout, window_seconds)
-                self._stop_impedance_acquisition()
-            except BaseException as primary:
-                self._cleanup_impedance_esp32(original, primary, excitation_started)
-                raise
-            try:
-                self._discard_impedance_tail()
-                self._set_lead_off(0)
-                self.configure(original)
-                if self.get_config() != original:
-                    raise _native.TransportError(
-                        "restored frontend configuration readback does not match"
-                    )
-            except BaseException as primary:
-                self._cleanup_impedance_esp32(original, primary, True)
-                raise
-            values, clipped_mask = impedance.estimate_impedance_kohm(
-                window.eeg_uv,
-                window.raw_counts,
-                window.sequence,
-                window.valid,
-                mask=effective_mask,
-                series_kohm=series_kohm,
-                sample_rate_hz=window.sample_rate_hz,
+    def _stop_for_esp32_impedance(self, original: FrontendConfig) -> None:
+        try:
+            self._stop_before_impedance()
+            self._pending.clear()
+        except BaseException as primary:
+            self._cleanup_impedance_esp32(original, primary, False)
+            raise
+
+    def _measure_esp32_a9(
+        self,
+        original: FrontendConfig,
+        mask: int,
+        series_kohm: float,
+        window_seconds: float,
+        timeout: float,
+        *,
+        settle_samples: int = 0,
+    ) -> ImpedanceResult:
+        """Run one host-controlled window after a confirmed stop."""
+        measurement = replace(original, bias_mask=0)
+        try:
+            self.configure(measurement)
+            if self.get_config() != measurement:
+                raise _native.ConfigurationError(
+                    "impedance measurement configuration readback does not match"
+                )
+            self._set_lead_off(mask)
+            self.start()
+            window = self._collect_impedance_window(
+                timeout, window_seconds, settle_samples=settle_samples
             )
-            return ImpedanceResult(
-                mask=effective_mask,
-                series_kohm=series_kohm,
-                values_kohm=values,
-                clipped_mask=clipped_mask,
-            )
+            self._stop_impedance_acquisition()
+            self._discard_impedance_tail()
+            self._set_lead_off(0)
+            self.configure(original)
+            if self.get_config() != original:
+                raise _native.TransportError(
+                    "restored frontend configuration readback does not match"
+                )
+        except BaseException as primary:
+            self._cleanup_impedance_esp32(original, primary, True)
+            raise
+        values, clipped_mask = impedance.estimate_impedance_kohm(
+            window.eeg_uv,
+            window.raw_counts,
+            window.sequence,
+            window.valid,
+            mask=mask,
+            series_kohm=series_kohm,
+            sample_rate_hz=window.sample_rate_hz,
+        )
+        return ImpedanceResult(
+            mask=mask,
+            series_kohm=series_kohm,
+            values_kohm=values,
+            clipped_mask=clipped_mask,
+        )
 
     def scan_impedance_esp32(
         self,
@@ -821,25 +851,17 @@ class Board:
         timeout: float = 15.0,
         on_channel: Callable[[int, float | None, bool, bool], None] | None = None,
     ) -> ImpedanceScanResult:
-        """Automatically scan ESP32 channels one by one, compatible with ``dual-stack_v0.25.4``.
+        """Scan selected ESP32 channels and leave the board stopped.
 
-        All 8 inputs on the ESP32 board share a single SRB1 return path, so
-        enabling multiple LOFF sources simultaneously inflates connected
-        readings, and ``dual-stack_v0.25.4`` does not support verified live
-        ``0xA9`` updates while streaming. This method measures each selected
-        enabled channel in isolation using the confirmed stop -> BIAS-off ->
-        single-channel ``0xA9`` -> start -> settled window -> stop -> LOFF-off
-        -> BIAS-restore sequence.
+        Verified 8CH V0.26.3 and compatible firmware use the board scanner
+        with SRB1. EEG-8-V2 also supports SRB2. Older or unverified boards
+        use one host A9 window per channel. Only the host path uses
+        ``settle_samples`` and ``window_seconds``. The timeout applies to a
+        firmware round (plus up to six seconds for EXIT) or each A9 window.
 
-        For each channel, the first ``settle_samples`` frames (default 64,
-        8 carrier cycles at 250 SPS) are discarded before fitting the remaining
-        window. Channels with full-scale clipping, no valid carrier, or
-        impedance ``>= open_threshold_kohm`` (default 300 kOhm) are marked in
-        ``open_mask`` and reported as ``None`` in ``values_kohm``.
-
-        If ``on_channel`` is provided, it is invoked after each channel
-        completes with ``(channel_1based, value_kohm_or_none, is_open, is_clipped)``.
-        The board stays ready after the scan; call ``start()`` to resume EEG.
+        ``on_channel(channel_1based, value_kohm_or_none, is_open, is_clipped)``
+        runs in ascending order after firmware restoration or after each
+        host window. A failed firmware scan never starts an A9 measurement.
         """
         if (
             isinstance(window_seconds, bool)
@@ -860,101 +882,67 @@ class Board:
             raise ValueError("open_threshold_kohm must be finite and positive")
         open_threshold_kohm = float(open_threshold_kohm)
         timeout = _timeout(timeout)
-        if mask is not None and (type(mask) is not int or not 0 <= mask <= 0xFF):
-            raise ValueError("mask must be an integer in [0, 255]")
-        if series_kohm is not None and (
-            isinstance(series_kohm, bool)
-            or not isinstance(series_kohm, (int, float))
-            or not math.isfinite(series_kohm)
-            or not 0.0 <= series_kohm <= 1000.0
-        ):
-            raise ValueError("series_kohm must be finite and within [0, 1000]")
-
         with self._lock:
-            self._ensure_open()
-            if self._device_type != "esp32":
-                raise _native.ConfigurationError(
-                    "ESP32 per-channel impedance scan requires an ESP32 board"
+            original, effective_mask, resolved_series = self._esp32_impedance_config(
+                mask, series_kohm
+            )
+            self._stop_for_esp32_impedance(original)
+            try:
+                firmware = self._device.scan_impedance_esp32(
+                    effective_mask, resolved_series, timeout
                 )
-            original = self.get_config()
-            if not isinstance(original, FrontendConfig) or not original.verified:
-                raise _native.InvalidStateError(
-                    "frontend configuration has not been confirmed"
-                )
-            if original.mode not in _IMPEDANCE_MODES:
-                raise _native.ConfigurationError(
-                    "impedance requires both_bias, eeg or no_bias mode"
-                )
-            effective_mask = (
-                original.enabled_mask if mask is None else mask
-            ) & original.enabled_mask
-            if effective_mask == 0:
-                raise ValueError("mask must select at least one enabled channel")
-            if series_kohm is None:
-                resolved_series = (
-                    impedance.LEAD_OFF_SERIES_SRB2_KOHM
-                    if original.reference == "srb2"
-                    else impedance.LEAD_OFF_SERIES_SRB1_KOHM
-                )
-            else:
-                resolved_series = float(series_kohm)
-            measurement = replace(original, bias_mask=0)
+            except BaseException as primary:
+                # The SDK owns EXIT. Never issue A9 or rewrite BIAS on this path.
+                try:
+                    ready = self.snapshot.state == "ready"
+                except BaseException as error:
+                    primary.add_note(f"firmware scan state unavailable: {error}")
+                    ready = False
+                if not ready:
+                    primary.add_note(
+                        "firmware scan did not confirm a ready state; session closed"
+                    )
+                    try:
+                        self.close()
+                    except BaseException as error:
+                        primary.add_note(f"close failed: {error}")
+                    finally:
+                        self._closed = True
+                raise
 
             values: list[float | None] = [None] * 8
             raw_values: list[float | None] = [None] * 8
             open_mask = 0
             clipped_mask = 0
 
-            for channel in range(8):
+            channels = (ch for ch in range(8) if effective_mask & (1 << ch))
+            for index, channel in enumerate(channels):
                 bit = 1 << channel
-                if effective_mask & bit == 0:
-                    continue
-                excitation_started = False
-                try:
-                    self._stop_before_impedance()
-                    self._pending.clear()
-                    excitation_started = True
-                    self.configure(measurement)
-                    if self.get_config() != measurement:
-                        raise _native.ConfigurationError(
-                            "impedance measurement configuration readback does not match"
-                        )
-                    self._set_lead_off(bit)
-                    self.start()
-                    window = self._collect_impedance_window(
-                        timeout,
+                if firmware is None:
+                    # The first stop also covered the read-only capability check.
+                    if index:
+                        self._stop_for_esp32_impedance(original)
+                    result = self._measure_esp32_a9(
+                        original,
+                        bit,
+                        resolved_series,
                         window_seconds,
+                        timeout,
                         settle_samples=settle_samples,
                     )
-                    self._stop_impedance_acquisition()
-                except BaseException as primary:
-                    self._cleanup_impedance_esp32(original, primary, excitation_started)
-                    raise
-                try:
-                    self._discard_impedance_tail()
-                    self._set_lead_off(0)
-                    self.configure(original)
-                    if self.get_config() != original:
-                        raise _native.TransportError(
-                            "restored frontend configuration readback does not match"
-                        )
-                except BaseException as primary:
-                    self._cleanup_impedance_esp32(original, primary, True)
-                    raise
-
-                ch_values, ch_clipped = impedance.estimate_impedance_kohm(
-                    window.eeg_uv,
-                    window.raw_counts,
-                    window.sequence,
-                    window.valid,
-                    mask=bit,
-                    series_kohm=resolved_series,
-                    sample_rate_hz=window.sample_rate_hz,
-                )
-                raw_val = ch_values[channel]
-                is_clipped = bool(ch_clipped & bit)
+                    raw_val = result.values_kohm[channel]
+                    is_clipped = bool(result.clipped_mask & bit)
+                    firmware_open = False
+                else:
+                    estimates, opened, clipped = firmware
+                    raw_val = estimates[channel]
+                    is_clipped = bool(clipped & bit)
+                    firmware_open = bool(opened & bit)
                 is_open = (
-                    is_clipped or raw_val is None or raw_val >= open_threshold_kohm
+                    firmware_open
+                    or is_clipped
+                    or raw_val is None
+                    or raw_val >= open_threshold_kohm
                 )
                 connected_val = None if is_open else raw_val
                 raw_values[channel] = raw_val

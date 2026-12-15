@@ -1,6 +1,6 @@
 # OmniBCI Python
 
-当前开发分支基于 `omnibci-sdk` 0.5.3（提交 `19f767dc0d50887be3b5ee5ef249283b5d22e478`），STM32/E73 托管会话位于 SDK 中，绑定只保留语言接口与数据转换。此次更新的验证以离线测试为准；下文旧 SDK 的实机记录不代表此提交已经实机验证。
+OmniBCI Python 0.3.3 使用 [omnibci-sdk 0.5.4](https://github.com/Omni-Intel/omnibci-sdk/commit/61ff5ce5d64bbdb791eaee618f5a46412493e3ba)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
 
 独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（250 Hz），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
@@ -34,18 +34,16 @@ with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
 
 配套开发固件仍有 BLE ATT ACK 超时排查记录，本包的软件测试和 wheel 构建不代表长时实机稳定性验收。配置、数据布局和清理边界见 [32 导指南](docs/stm32.rst)。以下原有八导示例仍适用于 ESP32。
 
-USB 8/32 导短时实机采集记录对应迁移前的 SDK 提交 `54fbad405c05bfef813f7acb323e5f0c73153092`，验证范围见 [`docs/development.rst`](docs/development.rst)。设备快照通过 `board.info.stm32` / `board.info.e73` 暴露各组件独立报告的版本、Git revision、dirty、状态和协议，同时保留原有 `firmware` / `hardware` / `protocol` 字段。Python 接口不自动重连；运行时可用 `omnibci.SDK_REVISION` 核对实际安装的 SDK 基线。
+历史 USB 8/32 导短时实机采集记录对应旧版 0.2.0 / SDK 0.3.1（提交 `54fbad405c05bfef813f7acb323e5f0c73153092`），验证范围见 [`docs/development.rst`](docs/development.rst)。设备快照通过 `board.info.stm32` / `board.info.e73` 暴露各组件独立报告的版本、Git revision、dirty、状态和协议，同时保留原有 `firmware` / `hardware` / `protocol` 字段。Python 接口不自动重连；运行时可用 `omnibci.SDK_REVISION` 核对实际安装的 SDK 基线。
 
 ## 安装
 
 **Python 3.11+**
 
-当前源码的开发 wheel 从 CI artifacts 获取或按下文构建；正式版本 tag 发布后才出现在 Releases。
-
-从 [Release](https://github.com/Omni-Intel/omnibci-python/releases/latest) 下载匹配平台的 wheel 后安装：
+从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。以下以 Windows x86-64 为例。
 
 ```sh
-python -m pip install path/to/omnibci-0.3.2-cp311-abi3-win_amd64.whl
+python -m pip install path/to/omnibci-0.3.3-cp311-abi3-win_amd64.whl
 ```
 
 串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
@@ -172,7 +170,7 @@ uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/ht
 使用本仓库提交的 `uv.lock` 创建独立环境；包支持 CPython 3.11 及以上版本。
 
 ```sh
-git clone --branch dev/32ch --recurse-submodules https://github.com/Omni-Intel/omnibci-python.git
+git clone --branch master --recurse-submodules https://github.com/Omni-Intel/omnibci-python.git
 cd omnibci-python
 uv sync --locked --all-extras
 uv run --no-sync maturin develop
@@ -204,9 +202,16 @@ reception is a separate API; this sending interface does not synthesize event ti
 
 硬件事件读取、设备源时间、双队列示例及验证范围见[触发指南](docs/trigger.rst)。
 
-## ESP32 8-channel impedance
+## ESP32 八导阻抗
 
-`Board.measure_impedance(window_seconds=4.0, timeout=15.0)` also supports ESP32
-boards and returns eight channel values. It confirms lead-off shutdown and restores
-the original configuration; acquisition stays stopped. Windows accept 1–60 seconds.
-See [the ESP32 impedance guide](docs/impedance.rst) and [example](examples/impedance.py).
+`Board.scan_impedance_esp32()` 会自动选择扫描方式。
+
+| 固件 | 扫描方式 |
+| --- | --- |
+| 8CH legacy / EEG-8-V1 的 V0.26.3 及兼容的后续 0.x 版本 | SDK 核验身份并通过只读 `STATUS` 探测后，使用板端扫描。仅支持 SRB1，SRB2 会抛出 `ConfigurationError`。 |
+| EEG-8-V2 | 使用 V2 板端扫描，支持 SRB1 和 SRB2。 |
+| 旧固件、身份不明或未通过探测 | 主机逐通道执行 `0xA9`。 |
+
+板端扫描由固件决定测量窗口，整轮完成并确认恢复后按通道顺序回调。发送 `ENTER` 后发生错误会抛出异常，不会切换到 A9。主机扫描使用 `window_seconds` 和 `settle_samples`，每完成一个通道就回调。显式调用 `Board.measure_impedance()` 或给示例传入 `--no-auto-scan` 可按原方式同时测量所选通道。
+
+详见 [ESP32 阻抗指南](docs/impedance.rst) 与示例 [`examples/impedance.py`](examples/impedance.py)。
