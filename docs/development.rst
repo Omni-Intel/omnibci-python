@@ -33,7 +33,7 @@
 SDK 升级与历史实机记录
 ----------------------
 
-当前版本 ``0.4.0`` 固定 ``omnibci-sdk`` 0.6.0（提交 ``cf1bc5495e7c28c315bdec7de5ba8d27b1a25aa7``），
+当前版本 ``0.3.4`` 固定 ``omnibci-sdk`` 0.5.5（提交 ``a48540c2e326f9494538a92b6280f167de65eb75``），
 为 :py:meth:`omnibci.Board.scan_impedance_esp32` 接入 ESP32 板端自动阻抗扫描与主机 ``0xA9`` 自动选择（详见 :doc:`impedance`）。
 本版尚未进行实板验证。以下为 Python 0.2.0 与 SDK 0.3.1 的历史记录。
 
@@ -48,7 +48,7 @@ Windows 上 ``cargo test --locked`` 的 28 个原生测试及重新构建扩展�
 
 SDK 子模块必须固定到可从远端获取的提交；只在本机存在的提交不能作为公开构建依赖。
 发布前核对 Python/Cargo/runtime 版本、SDK_REVISION、源提交、wheel SHA256 和 CI。
-推送到 ``master``、``dev/*`` 和提交 PR 时会触发 CI。仅版本标签（如 ``v0.4.0``）在所有平台验证通过后发布 GitHub Release。
+推送到 ``master``、``dev/*`` 和提交 PR 时会触发 CI。仅版本标签（如 ``v0.3.4``）在所有平台验证通过后发布 GitHub Release。
 软件测试不会自动连接或刷写硬件。
 
 实机测试需要用户显式设置 ``OMNIBCI_TEST_ENDPOINT``；STM32 还需设置
