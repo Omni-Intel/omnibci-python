@@ -77,6 +77,8 @@ struct Config {
     bias_mask: u8,
     srb2_mask: u8,
     gains: [u8; 8],
+    #[serde(default = "default_sample_rate_hz")]
+    sample_rate_hz: u16,
 }
 impl From<Config> for FrontendConfig {
     fn from(c: Config) -> Self {
@@ -162,7 +164,20 @@ impl Backend {
             Self::Esp32(d) => {
                 let c: Config =
                     serde_json::from_str(json).map_err(|e| Error::InvalidConfig(e.to_string()))?;
-                d.configure(c.into(), timeout)
+                let rate = usize::from(c.sample_rate_hz);
+                let config = FrontendConfig::from(c);
+                omnibci_sdk::device_control::frontend::validate_config(&config)
+                    .map_err(|e| Error::InvalidConfig(e.to_string()))?;
+                let started = Instant::now();
+                if rate != d.snapshot().sample_rate_hz {
+                    d.set_sample_rate(rate, timeout)?;
+                }
+                d.configure(
+                    config,
+                    timeout
+                        .checked_sub(started.elapsed())
+                        .ok_or(Error::Timeout)?,
+                )
             }
             Self::Stm32(d) => {
                 let c: Stm32Config =
@@ -181,7 +196,7 @@ impl Backend {
             }
             Self::Esp32(d) => {
                 let s = d.snapshot();
-                let config = s.config.map(|c| serde_json::json!({"reference":c.reference,"mode":c.mode,"enabled_mask":c.enabled_mask,"bias_mask":c.bias_mask,"srb2_mask":c.srb2_mask,"gains":c.gains,"verified":c.verified}));
+                let config = s.config.map(|c| serde_json::json!({"sample_rate_hz":s.sample_rate_hz,"reference":c.reference,"mode":c.mode,"enabled_mask":c.enabled_mask,"bias_mask":c.bias_mask,"srb2_mask":c.srb2_mask,"gains":c.gains,"verified":c.verified}));
                 let metadata = s.metadata.map(metadata_json);
                 serde_json::json!({"state":format!("{:?}",s.state).to_lowercase(),"config":config,"metadata":metadata,"generation":s.generation,"samples":s.samples,"missing_samples":s.missing_samples,"crc_errors":s.crc_errors,"ble":s.ble,"error":s.error.map(|e| e.to_string())}).to_string()
             }
@@ -501,7 +516,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "706161a63847fd488906e86d8a6bc09ff42749cc")?;
+    m.add("SDK_REVISION", "2a13bc6c11ff7425613b35cb45808d6198a77d2e")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",
