@@ -33,7 +33,7 @@
 SDK 升级与历史实机记录
 ----------------------
 
-当前版本 ``0.4.0`` 固定 ``omnibci-sdk`` 0.6.0（提交 ``2a13bc6c11ff7425613b35cb45808d6198a77d2e``），
+当前版本 ``0.4.0`` 固定 ``omnibci-sdk`` 0.6.0（提交 ``cf1bc5495e7c28c315bdec7de5ba8d27b1a25aa7``），
 为 :py:meth:`omnibci.Board.scan_impedance_esp32` 接入 ESP32 板端自动阻抗扫描与主机 ``0xA9`` 自动选择（详见 :doc:`impedance`）。
 本版尚未进行实板验证。以下为 Python 0.2.0 与 SDK 0.3.1 的历史记录。
 

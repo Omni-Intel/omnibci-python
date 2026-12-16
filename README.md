@@ -1,8 +1,8 @@
 # OmniBCI Python
 
-OmniBCI Python 0.4.0 使用 [omnibci-sdk 0.6.0](https://github.com/Omni-Intel/omnibci-sdk/commit/2a13bc6c11ff7425613b35cb45808d6198a77d2e)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
+OmniBCI Python 0.4.0 使用 [omnibci-sdk 0.6.0](https://github.com/Omni-Intel/omnibci-sdk/commit/cf1bc5495e7c28c315bdec7de5ba8d27b1a25aa7)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
 
-独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（Legacy/V1 固件 0.28.0 起支持 250 / 500 / 1000 Hz，BLE 自动协商 V5 无损压缩），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
+独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（Legacy/V1 固件 0.26.5 起支持 250 / 500 / 1000 Hz，BLE 自动协商 V5 无损压缩），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
 ## STM32 32 导 BLE
 
@@ -130,7 +130,7 @@ with Board.connect("serial://COM5") as board:
 | `source_timestamp_valid` | bool，`(N,)`，源时间是否可用；ESP32 当前全为 false |
 | `mode` | uint8，`(N,)`，固件模式编号 |
 | `generation` | 每次成功开始采集后的会话代数 |
-| `sample_rate_hz` | 采样率（ESP32 Legacy/V1 0.28.0 起及 STM32 支持 250 / 500 / 1000） |
+| `sample_rate_hz` | 采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250 / 500 / 1000） |
 | `sample_time_s` | 由 sample_indices / sample_rate_hz 计算的相对时间 |
 | `received_at` | 主机 `time.monotonic()` 时间轴上的近似 SDK 交付时间；合批时取最后一批，非硬件采样时间 |
 

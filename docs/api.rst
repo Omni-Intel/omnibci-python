@@ -315,7 +315,7 @@ FrontendConfig
    .. py:attribute:: sample_rate_hz
       :type: int
 
-      Legacy/V1 固件 0.28.0 起可停采切换 250、500、1000 Hz。旧版仅使用默认 250 Hz。
+      Legacy/V1 固件 0.26.5 起可停采切换 250、500、1000 Hz。旧版及历史构建 0.27.0 仅使用默认 250 Hz。
       速率和通道配置分两步确认。若后一步失败，重新读取配置以核对实际速率。
 
    .. py:attribute:: reference
@@ -490,7 +490,7 @@ SampleBatch
    .. py:attribute:: sample_rate_hz
       :type: int
 
-      采样率（ESP32 Legacy/V1 0.28.0 起及 STM32 支持 250、500 或 1000 Hz）。
+      采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250、500 或 1000 Hz）。
 
    .. py:attribute:: received_at
       :type: float
