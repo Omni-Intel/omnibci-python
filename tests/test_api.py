@@ -50,6 +50,23 @@ def test_native_decode_signed_values_scaling_and_ownership():
         retained.setflags(write=True)
 
 
+@pytest.mark.parametrize("rate", [250, 500, 1000])
+def test_esp32_rate_roundtrip_and_decode(rate):
+    config = o.FrontendConfig(sample_rate_hz=rate)
+    assert o.FrontendConfig._from_wire({**config._wire(), "verified": False}) == config
+    batch = o.decode_frames(frame(0) + frame(2), sample_rate_hz=rate)
+    assert batch.sample_rate_hz == rate
+    assert batch.sample_indices.tolist() == [0, 2]
+
+
+@pytest.mark.parametrize("rate", [0, True, 250.0, 2000])
+def test_esp32_invalid_rate(rate):
+    with pytest.raises(ValueError, match="sample_rate_hz"):
+        o.FrontendConfig(sample_rate_hz=rate)
+    with pytest.raises(ValueError, match="sample_rate_hz"):
+        o.decode_frames(frame(), sample_rate_hz=rate)
+
+
 def test_crc_recovery_gaps_and_rollover():
     bad = bytearray(frame(1))
     bad[20] ^= 1

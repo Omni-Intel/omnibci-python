@@ -138,8 +138,15 @@ class FrontendConfig:
     srb2_mask: int = 0
     gains: tuple[int, ...] = (24,) * 8
     verified: bool = False
+    sample_rate_hz: Literal[250, 500, 1000] = 250
 
     def __post_init__(self) -> None:
+        if type(self.sample_rate_hz) is not int or self.sample_rate_hz not in (
+            250,
+            500,
+            1000,
+        ):
+            raise ValueError("sample_rate_hz must be 250, 500, or 1000")
         if self.reference not in ("srb1", "srb2") or self.mode not in _MODES:
             raise ValueError("unsupported reference or mode")
         for name in ("enabled_mask", "bias_mask", "srb2_mask"):
@@ -159,6 +166,7 @@ class FrontendConfig:
 
     def _wire(self) -> dict:
         return dict(
+            sample_rate_hz=self.sample_rate_hz,
             reference=int(self.reference == "srb2"),
             mode=_MODES.index(self.mode),
             enabled_mask=self.enabled_mask,
@@ -170,6 +178,7 @@ class FrontendConfig:
     @classmethod
     def _from_wire(cls, value: dict) -> FrontendConfig:
         return cls(
+            sample_rate_hz=value.get("sample_rate_hz", 250),
             reference=("srb1", "srb2")[value["reference"]],
             mode=_MODES[value["mode"]],
             enabled_mask=value["enabled_mask"],
@@ -1353,15 +1362,21 @@ def decode_frames(
     *,
     gains: tuple[int, ...] | None = None,
     device_type: Literal["esp32", "stm32"] = "esp32",
+    sample_rate_hz: Literal[250, 500, 1000] | None = None,
 ) -> SampleBatch:
     """Decode a complete raw serial buffer using the SDK, without touching hardware.
 
     Not a streaming parser: trailing partial frames are not retained between calls.
     CRC-invalid frames are skipped by the SDK. Suitable for complete captured buffers.
     An STM32 buffer with mixed sample rates raises ValueError. Decode each rate
-    separately.
+    separately. ESP32 serial frames omit the rate. Supply the recorded
+    sample_rate_hz for captures above 250 Hz.
     """
     _device_type(device_type)
+    if sample_rate_hz is not None:
+        if device_type != "esp32":
+            raise ValueError("STM32 sample rate is encoded in the frame")
+        FrontendConfig(sample_rate_hz=sample_rate_hz)
     config_type = Stm32Config if device_type == "stm32" else FrontendConfig
     config = config_type() if gains is None else config_type(gains=gains)
     if not isinstance(data, bytes):
@@ -1371,6 +1386,8 @@ def decode_frames(
         if device_type == "esp32"
         else _native.decode_frames(data, config.gains, device_type)
     )
+    if sample_rate_hz is not None:
+        packed["sample_rate_hz"] = sample_rate_hz
     return SampleBatch._from_wire(packed)
 
 

@@ -68,4 +68,13 @@ SRB1 模式下可以保留非零 ``srb2_mask``，实际 SRB2 开关由参考模�
        gains=(24,) * 8,
    )
 
-读取数据仍使用 8 通道数组布局。配置接口不提供采样率调整，当前采样率为 250 Hz。
+读取数据仍使用 8 通道数组布局。Legacy/V1 固件 0.26.5 起支持 250、500、1000 Hz，默认 250 Hz。先停止采集，再保留现有通道设置并修改采样率。
+
+.. code-block:: python
+
+   from dataclasses import replace
+
+   board.configure(replace(board.get_config(), sample_rate_hz=500))
+   assert board.get_config().sample_rate_hz == 500
+
+BLE 自动协商 V5 无损帧间压缩。离线解码 ESP32 串口数据时，将录制时的采样率传给 ``decode_frames(..., sample_rate_hz=500)``。

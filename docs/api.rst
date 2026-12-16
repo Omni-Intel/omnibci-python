@@ -307,10 +307,16 @@ DeviceMetadata
 FrontendConfig
 --------------
 
-.. py:class:: FrontendConfig(reference="srb1", mode="eeg", enabled_mask=255, bias_mask=255, srb2_mask=0, gains=(24, 24, 24, 24, 24, 24, 24, 24), verified=False)
+.. py:class:: FrontendConfig(reference="srb1", mode="eeg", enabled_mask=255, bias_mask=255, srb2_mask=0, gains=(24, 24, 24, 24, 24, 24, 24, 24), verified=False, sample_rate_hz=250)
 
    不可变配置数据类。构造时校验参数，无效值抛出 ValueError。
    具体约束和示例见 :doc:`configuration`。
+
+   .. py:attribute:: sample_rate_hz
+      :type: int
+
+      Legacy/V1 固件 0.26.5 起可停采切换 250、500、1000 Hz。旧版及历史构建 0.27.0 仅使用默认 250 Hz。
+      速率和通道配置分两步确认。若后一步失败，重新读取配置以核对实际速率。
 
    .. py:attribute:: reference
       :type: str
@@ -484,7 +490,7 @@ SampleBatch
    .. py:attribute:: sample_rate_hz
       :type: int
 
-      采样率（ESP32 为 250 Hz；STM32 支持 250、500 或 1000 Hz）。
+      采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250、500 或 1000 Hz）。
 
    .. py:attribute:: received_at
       :type: float
@@ -619,10 +625,11 @@ Snapshot
 离线函数
 --------
 
-.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "esp32") -> SampleBatch
+.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "esp32", sample_rate_hz: int | None = None) -> SampleBatch
 
    解码完整原始串口缓冲区，不访问硬件。
 
+   :param sample_rate_hz: ESP32 串口帧不含采样率，按录制时的速率传入，默认 250 Hz。STM32 自动从帧中读取。
    :param data: 原始串口协议字节流。
    :param gains: 采集时的 8 或 32 个通道增益；省略时按设备类型使用每通道 24。
    :param device_type: ``"esp32"`` 或 ``"stm32"``，选择对应的原始串口协议。

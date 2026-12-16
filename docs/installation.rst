@@ -18,7 +18,7 @@
 
 .. code-block:: console
 
-   python -m pip install path/to/omnibci-0.3.3-cp311-abi3-win_amd64.whl
+   python -m pip install path/to/omnibci-0.3.4-cp311-abi3-win_amd64.whl
    python -c "import omnibci; print(omnibci.__version__)"
 
 从源码安装
@@ -27,7 +27,7 @@
 源码构建需要 Rust/Cargo 和包含 SDK 子模块的完整源码。Windows 需要 MSVC C++
 Build Tools；Linux 需要 pkg-config、libudev-dev 和 libdbus-1-dev。
 
-默认分支为 ``master``。要构建特定版本，可将分支名替换为对应标签，例如 ``v0.3.3``。
+默认分支为 ``master``。要构建特定版本，可将分支名替换为对应标签，例如 ``v0.3.4``。
 
 .. code-block:: console
 

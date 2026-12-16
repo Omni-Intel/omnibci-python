@@ -1,8 +1,8 @@
 # OmniBCI Python
 
-OmniBCI Python 0.3.3 使用 [omnibci-sdk 0.5.4](https://github.com/Omni-Intel/omnibci-sdk/commit/706161a63847fd488906e86d8a6bc09ff42749cc)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
+OmniBCI Python 0.3.4 使用 [omnibci-sdk 0.5.5](https://github.com/Omni-Intel/omnibci-sdk/commit/a48540c2e326f9494538a92b6280f167de65eb75)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
 
-独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（250 Hz），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
+独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（Legacy/V1 固件 0.26.5 起支持 250 / 500 / 1000 Hz，BLE 自动协商 V5 无损压缩），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
 ## STM32 32 导 BLE
 
@@ -43,7 +43,7 @@ with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
 从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。以下以 Windows x86-64 为例。
 
 ```sh
-python -m pip install path/to/omnibci-0.3.3-cp311-abi3-win_amd64.whl
+python -m pip install path/to/omnibci-0.3.4-cp311-abi3-win_amd64.whl
 ```
 
 串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
@@ -130,7 +130,7 @@ with Board.connect("serial://COM5") as board:
 | `source_timestamp_valid` | bool，`(N,)`，源时间是否可用；ESP32 当前全为 false |
 | `mode` | uint8，`(N,)`，固件模式编号 |
 | `generation` | 每次成功开始采集后的会话代数 |
-| `sample_rate_hz` | 采样率（ESP32 为 250；STM32 支持 250 / 500 / 1000） |
+| `sample_rate_hz` | 采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250 / 500 / 1000） |
 | `sample_time_s` | 由 sample_indices / sample_rate_hz 计算的相对时间 |
 | `received_at` | 主机 `time.monotonic()` 时间轴上的近似 SDK 交付时间；合批时取最后一批，非硬件采样时间 |
 
