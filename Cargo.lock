@@ -542,7 +542,6 @@ dependencies = [
 name = "omnibci-python"
 version = "0.3.4"
 dependencies = [
- "crossbeam-channel",
  "omnibci-sdk",
  "pyo3",
  "serde",
