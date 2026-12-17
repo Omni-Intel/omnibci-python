@@ -175,6 +175,7 @@ cd omnibci-python
 uv sync --locked --all-extras
 uv run --no-sync maturin develop
 uv run --no-sync python -m pytest -q
+uv run --no-sync python .github/scripts/check_ruff.py
 cargo test --locked
 cargo fmt --check
 cargo clippy --locked -- -D warnings

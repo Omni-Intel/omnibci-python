@@ -10,7 +10,7 @@ Python 辅助接口
 
 * ``config.py`` 校验配置、设备类型和超时参数。``models.py`` 定义设备信息、快照、触发事件和测量结果。
 * ``discovery.py`` 处理串口、BLE 和 ESB 枚举。``samples.py`` 负责样本切片、合并及离线解码。
-* ``_impedance_esp32.py`` 和 ``_impedance_stm32.py`` 分别管理两种板卡的测量及故障恢复。``_impedance.py`` 负责停采确认、窗口采集和尾包清理。``impedance.py`` 提供 NumPy 估算算法。
+* ``_impedance/esp32.py`` 和 ``_impedance/stm32.py`` 分别管理两种板卡的测量流程。``_impedance/common.py`` 负责停采确认、窗口采集和异常恢复。``impedance.py`` 提供 NumPy 估算算法。
 
 .. list-table::
    :header-rows: 1
@@ -83,18 +83,11 @@ Python 辅助接口
 除 ``PartialReadError`` 在 Python 层定义外，公开异常均由原生扩展定义并重新导出。
 原生扩展同时提供 ``SDK_VERSION`` 和 ``SDK_REVISION``。
 
-Impedance sample isolation
-------------------------------
+阻抗样本隔离与恢复
+------------------
 
-The ESP32 SDK session now routes confirmed LOFF samples and stop-tail frames
-into a separate bounded queue. The native adapter selects ``read_impedance``
-while excitation is active; ``Board`` still holds its transaction lock through
-configuration, collection, cleanup and restoration. Public ``Board.read`` and
-``Board.measure_impedance`` signatures are unchanged. Other threads cannot
-consume a measurement window through the same Board.
+``Board`` 在配置、采样、清理和恢复期间持有同一把锁，防止其他线程从同一设备读取测量窗口。``measure_impedance()`` 的窗口默认 4 秒，可设为 1–60 秒。Python 层负责采集超时、削波判断、无效结果和 NumPy 估算。
 
-Python retains the NumPy estimator and its default 4-second, configurable
-1–60-second window. The SDK also provides reusable Rust estimation and bounded
-window components for Rust consumers; it does not impose a fixed duration or
-replace Python's timeout, clipping, all-invalid result or cleanup semantics.
-STM32 continues to use its existing Python-side session transaction.
+ESP32 主机测量时，SDK 将 LOFF 样本和停采尾包送入独立队列，原生绑定通过 ``read_impedance`` 读取。BLE 停采期间可能收到超过 128 批的尾包。SDK 确认 ``set_lead_off(0)`` 成功后清空阻抗队列，Python 无需逐批读取。只有确认 LOFF 已关闭后才恢复原 BIAS 配置。板端扫描由 SDK 负责退出，失败时不会改用主机测量。
+
+STM32 使用共享 EEG 队列，在确认停采后排空测量尾包，再通过配置写入和回读确认 LOFF 已关闭。两种板卡在无法确认恢复时都会隔离会话，保留原始错误，并把清理期间的异常附加到原始错误的注释中。

@@ -15,12 +15,20 @@
    cargo test --locked
    cargo fmt --check
    cargo clippy --locked -- -D warnings
-   uv run --no-sync ruff check python tests examples
-   uv run --no-sync ruff format --check python tests examples
+   uv run --no-sync python .github/scripts/check_ruff.py
    uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
    uv run --no-sync maturin build --release --locked --out dist
    uv run --no-sync maturin sdist --out dist
    uv run --no-sync python tests/check_artifacts.py
+
+在仓库根目录运行 ``check_ruff.py``，检查 Git 跟踪的全部 ``.py`` 和 ``.pyi`` 文件，包括文档配置和 CI 脚本。新增文件需先加入 Git 索引。子模块由各自仓库检查。
+
+阻抗测试按功能放在 ``tests/impedance/``。两种板卡共用的用例通过该目录的 ``rig`` 夹具参数化。模拟设备、协议帧和信号生成器放在 ``tests/helpers/``，避免从其他测试文件导入。CI 用 Python 3.11 的默认导入模式和 Python 3.14 的 ``importlib`` 模式测试同一个 wheel。在本地可运行以下命令复查。
+
+.. code-block:: console
+
+   uv run --no-sync python -m pytest -q --import-mode=importlib -m "not hardware"
+   uv run --no-sync python -m pytest -q tests/impedance
 
 更改依赖后用 uv lock 更新锁文件，提交后重新执行 locked 同步。Python 版本可通过
 ``uv sync --locked --all-extras --python 3.12`` 等显式选择，仍使用本仓库自己的环境。
