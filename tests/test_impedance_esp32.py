@@ -1,5 +1,4 @@
 import json
-from collections import deque
 from dataclasses import replace
 
 import numpy as np
@@ -7,192 +6,15 @@ import omnibci as o
 import pytest
 from omnibci import impedance
 
-RATE = 250
-WINDOW = RATE * 4
-TOTAL_KOHM = 22.5 + impedance.DEFAULT_SERIES_KOHM
-DEFAULT_CONFIG = o.FrontendConfig(
-    mode="eeg",
-    enabled_mask=0xFF,
-    bias_mask=0xFF,
-    gains=(24,) * 8,
+from .helpers.devices import configure_calls, control_calls
+from .helpers.esp32 import (
+    DEFAULT_CONFIG,
+    FakeDevice,
+    all_channels,
+    fit_window,
+    lead_off_calls,
 )
-
-
-def carrier(total_kohm=TOTAL_KOHM, positions=None, *, dc=100.0):
-    positions = np.arange(WINDOW) if positions is None else np.asarray(positions)
-    phase = 2.0 * np.pi * impedance.LEAD_OFF_FREQUENCY_HZ * positions / RATE
-    return (dc + total_kohm * 24.0 / np.pi * np.sin(phase)).astype(np.float32)
-
-
-def all_channels(values):
-    return np.repeat(np.asarray(values, np.float32)[:, None], 8, axis=1)
-
-
-def fit_window(
-    values,
-    *,
-    counts=None,
-    sequence=None,
-    valid=None,
-    mask=0xFF,
-    series_kohm=impedance.DEFAULT_SERIES_KOHM,
-):
-    values = np.asarray(values, np.float32)
-    if values.ndim == 1:
-        values = all_channels(values)
-    n = len(values)
-    return impedance.estimate_impedance_kohm(
-        values,
-        np.zeros((n, 8), np.int32) if counts is None else counts,
-        np.arange(n, dtype=np.uint32) if sequence is None else sequence,
-        np.ones(n, bool) if valid is None else valid,
-        mask=mask,
-        series_kohm=series_kohm,
-        sample_rate_hz=RATE,
-    )
-
-
-def wire(values, *, counts=None, sequence=None, valid=None, indices=None):
-    values = np.asarray(values, np.float32)
-    n, channels = values.shape
-    assert channels == 8
-    counts = np.zeros((n, 8), np.int32) if counts is None else counts
-    sequence = np.arange(n, dtype=np.uint32) if sequence is None else sequence
-    valid = np.ones(n, bool) if valid is None else valid
-    indices = np.arange(n, dtype=np.uint64) if indices is None else indices
-    return dict(
-        eeg_uv=np.ascontiguousarray(values, "<f4").tobytes(),
-        raw_counts=np.ascontiguousarray(counts, "<i4").tobytes(),
-        sequence=np.ascontiguousarray(sequence, "<u4").tobytes(),
-        valid=np.ascontiguousarray(valid, bool).tobytes(),
-        sample_indices=np.ascontiguousarray(indices, "<u8").tobytes(),
-        status=np.zeros((n, 3), np.uint8).tobytes(),
-        mode=np.ones(n, np.uint8).tobytes(),
-        generation=1,
-        sample_rate_hz=RATE,
-        received_age_s=0.0,
-    )
-
-
-def split_batches(values, size=RATE):
-    return [
-        wire(
-            values[start : start + size],
-            sequence=np.arange(start, min(start + size, len(values))),
-            indices=np.arange(start, min(start + size, len(values))),
-        )
-        for start in range(0, len(values), size)
-    ]
-
-
-class FakeDevice:
-    def __init__(
-        self,
-        *,
-        state="streaming",
-        config=DEFAULT_CONFIG,
-        batches=(),
-        start_failures=(),
-        stop_failures=(),
-        configure_failures=(),
-        lead_off_failures=(),
-        read_error=None,
-    ):
-        self.state = state
-        self.config = None if config is None else dict(config._wire(), verified=True)
-        self.batches = deque(batches)
-        self.start_failures = deque(start_failures)
-        self.stop_failures = deque(stop_failures)
-        self.configure_failures = deque(configure_failures)
-        self.lead_off_failures = deque(lead_off_failures)
-        self.read_error = read_error
-        self.lead_off = 0
-        self.generation = 0
-        self.calls = []
-
-    @staticmethod
-    def _failure(failures):
-        return failures.popleft() if failures else None
-
-    def configure(self, config, timeout):
-        parsed = json.loads(config)
-        self.calls.append(("configure", parsed))
-        failure = self._failure(self.configure_failures)
-        if failure is not None:
-            raise failure
-        if self.lead_off:
-            raise o.ConfigurationError("cannot configure with LOFF active")
-        self.config = dict(parsed, verified=True)
-
-    def set_lead_off(self, mask, timeout):
-        self.calls.append(("set_lead_off", mask))
-        failure = self._failure(self.lead_off_failures)
-        if failure is not None:
-            raise failure
-        if self.state != "ready":
-            raise o.InvalidStateError("lead-off requires a ready board")
-        if not mask:
-            # SDK set_lead_off(0) clears the isolated impedance queue on success.
-            self.batches.clear()
-        self.lead_off = mask
-
-    def scan_impedance_esp32(self, mask, series_kohm, timeout):
-        self.calls.append(("board_scan", (mask, series_kohm, timeout)))
-        return None  # Unverified firmware selects the existing host A9 sequence.
-
-    def start(self, timeout):
-        self.calls.append(("start", None))
-        failure = self._failure(self.start_failures)
-        if failure is not None:
-            raise failure
-        self.state = "streaming"
-        self.generation += 1
-
-    def stop(self, timeout):
-        self.calls.append(("stop", None))
-        failure = self._failure(self.stop_failures)
-        if failure is not None:
-            self.state = "faulted"
-            raise failure
-        self.state = "ready"
-
-    def read(self, timeout):
-        self.calls.append(("read", timeout))
-        if self.read_error is not None:
-            raise self.read_error
-        if self.batches:
-            return self.batches.popleft()
-        raise o.DeviceTimeoutError("no samples")
-
-    def close(self, timeout):
-        self.calls.append(("close", None))
-
-    def snapshot_json(self):
-        return json.dumps(
-            dict(
-                state=self.state,
-                metadata=dict(firmware="1", hardware="ESP32", protocol="1"),
-                config=self.config,
-                generation=self.generation,
-                samples=0,
-                missing_samples=0,
-                crc_errors=0,
-                ble={},
-                error=None,
-            )
-        )
-
-
-def control_calls(fake):
-    return [name for name, _ in fake.calls]
-
-
-def configure_calls(fake):
-    return [value for name, value in fake.calls if name == "configure"]
-
-
-def lead_off_calls(fake):
-    return [value for name, value in fake.calls if name == "set_lead_off"]
+from .helpers.signals import RATE, WINDOW, carrier, split_batches, wire
 
 
 def test_fit_recovers_compensated_impedance_and_ignores_dc_offset():

@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 from omnibci import decode_frames, decode_triggers
 from omnibci.api import _combine
-from test_api import frame
+
+from .helpers.frames import esp32_frame as frame
 
 
 def test_esp32_source_timestamps_preserve_wrap_zero_and_batch_operations():

@@ -1,15 +1,10 @@
 import numpy as np
 import omnibci as o
 import pytest
-from test_impedance import (
-    FakeDevice,
-    all_channels,
-    carrier,
-    configure_calls,
-    fit_window,
-    split_batches,
-    wire,
-)
+
+from .helpers.devices import configure_calls
+from .helpers.signals import carrier, split_batches, wire
+from .helpers.stm32 import FakeDevice, all_channels, fit_window
 
 
 def test_rank_deficient_carrier_window_is_not_an_impedance():

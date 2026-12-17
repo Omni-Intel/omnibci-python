@@ -5,14 +5,13 @@ import numpy as np
 import omnibci as o
 import pytest
 from omnibci import impedance
-from test_impedance_esp32 import (
+
+from .helpers.esp32 import (
     DEFAULT_CONFIG,
     FakeDevice,
     all_channels,
-    carrier,
-    split_batches,
-    wire,
 )
+from .helpers.signals import carrier, split_batches, wire
 
 
 def board_for(fake):
