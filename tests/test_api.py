@@ -1,30 +1,13 @@
-import binascii
 import gc
 import json
-from collections import deque
 
 import numpy as np
 import omnibci as o
 import pytest
 
-
-def frame(seq=0, values=(0, 1, -1, 8388607, -8388608, 42, -42, 1234), valid=True):
-    data = bytearray(48)
-    data[:4] = bytes([0xA5, 0x5A, 1, 1])
-    data[4:8] = seq.to_bytes(4, "little")
-    data[12:15] = b"\xc0\x00\x01"
-    data[15] = 3 if valid else 0
-    for channel, value in enumerate(values):
-        data[16 + 3 * channel : 19 + 3 * channel] = (value & 0xFFFFFF).to_bytes(
-            3, "big"
-        )
-    data[43] = 1
-    data[46:] = binascii.crc_hqx(data[:46], 0xFFFF).to_bytes(2, "little")
-    return bytes(data)
-
-
-def wire(sequences):
-    return o._native.decode_frames(b"".join(frame(s) for s in sequences), [24] * 8)
+from .helpers.devices import FakeDevice
+from .helpers.frames import esp32_frame as frame
+from .helpers.frames import wire
 
 
 def test_native_decode_signed_values_scaling_and_ownership():
@@ -114,51 +97,6 @@ def test_timeout_validation_before_hardware(timeout):
 def test_native_endpoint_validation(endpoint):
     with pytest.raises(ValueError):
         o.Board.connect(endpoint)
-
-
-class FakeDevice:
-    def __init__(self, *events):
-        self.events = deque(events)
-        self.calls = []
-        self.close_error = None
-
-    def read(self, timeout):
-        self.calls.append(("read", timeout))
-        event = (
-            self.events.popleft() if self.events else o.DeviceTimeoutError("timeout")
-        )
-        if isinstance(event, Exception):
-            raise event
-        return event
-
-    def start(self, timeout):
-        self.calls.append(("start", timeout))
-
-    def stop(self, timeout):
-        self.calls.append(("stop", timeout))
-
-    def close(self, timeout):
-        self.calls.append(("close", timeout))
-        if self.close_error:
-            raise self.close_error
-
-    def configure(self, config, timeout):
-        self.calls.append(("configure", json.loads(config)))
-
-    def snapshot_json(self):
-        return json.dumps(
-            dict(
-                state="ready",
-                metadata=dict(firmware="1", hardware="ADS1299", protocol="1"),
-                config=dict(o.FrontendConfig()._wire(), verified=True),
-                generation=1,
-                samples=0,
-                missing_samples=0,
-                crc_errors=0,
-                ble={},
-                error=None,
-            )
-        )
 
 
 @pytest.mark.parametrize("mask", [1, 255])

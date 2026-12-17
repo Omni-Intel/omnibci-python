@@ -8,7 +8,87 @@ use omnibci_sdk::{
     session::{Error, Stm32Device},
     stm32::{Configuration, spawn_selected_dongle},
 };
-use std::time::{Duration, Instant};
+use std::{
+    sync::mpsc,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+// SDK probes poll a cancellation token during their own retries. One timer covers
+// the whole request, even when a scan contains several receivers.
+struct Deadline {
+    deadline: Instant,
+    cancel: Cancellation,
+    stop: mpsc::Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Deadline {
+    fn start(timeout: Duration) -> Result<Self, Error> {
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| Error::InvalidConfig("ESB timeout overflow".into()))?;
+        let cancel = Cancellation::default();
+        let worker_cancel = cancel.clone();
+        let (stop, signal) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("omnibci-esb-deadline".into())
+            .spawn(move || {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if signal.recv_timeout(remaining) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    worker_cancel.cancel();
+                }
+            })
+            .map_err(|error| {
+                Error::Transport(format!("failed to start ESB deadline timer: {error}"))
+            })?;
+        Ok(Self {
+            deadline,
+            cancel,
+            stop,
+            worker: Some(worker),
+        })
+    }
+
+    fn remaining(&self) -> Result<Duration, Error> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || self.cancel.is_cancelled() {
+            return Err(Error::Timeout);
+        }
+        Ok(remaining)
+    }
+
+    fn finish(self) -> Result<Duration, Error> {
+        let deadline = self.deadline;
+        // Include timer shutdown in the budget passed to the session.
+        drop(self);
+        deadline
+            .checked_duration_since(Instant::now())
+            .filter(|remaining| !remaining.is_zero())
+            .ok_or(Error::Timeout)
+    }
+
+    fn probe<T>(
+        &self,
+        operation: impl FnOnce(&Cancellation) -> Result<T, String>,
+    ) -> Result<T, Error> {
+        self.remaining()?;
+        let result = operation(&self.cancel);
+        // Cancellation can surface as a transport error. A late success also
+        // counts as a timeout, including the last scan in a discovery request.
+        self.remaining()?;
+        result.map_err(Error::Transport)
+    }
+}
+
+impl Drop for Deadline {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
 
 pub(crate) fn parse_esb_address(address: &str) -> Result<(&str, Option<u64>), Error> {
     let (port, query) = match address.split_once('?') {
@@ -41,8 +121,7 @@ pub(crate) fn parse_esb_address(address: &str) -> Result<(&str, Option<u64>), Er
     Ok((port, Some(id)))
 }
 
-fn find_esb_candidate(port: &str) -> Result<Candidate, Error> {
-    let candidates = usb_candidates().map_err(Error::Transport)?;
+fn find_esb_candidate_in(candidates: Vec<Candidate>, port: &str) -> Result<Candidate, Error> {
     candidates
         .into_iter()
         .find(|candidate| {
@@ -56,14 +135,6 @@ fn find_esb_candidate(port: &str) -> Result<Candidate, Error> {
         .ok_or_else(|| Error::InvalidConfig(format!("ESB dongle not found on serial port {port}")))
 }
 
-fn remaining_timeout(deadline: Instant) -> Result<Duration, Error> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(Error::Timeout);
-    }
-    Ok(remaining)
-}
-
 fn owner_name(owner: DongleBoardOwner) -> &'static str {
     match owner {
         DongleBoardOwner::Idle => "idle",
@@ -74,22 +145,18 @@ fn owner_name(owner: DongleBoardOwner) -> &'static str {
 }
 
 pub(crate) fn discover_dongles(timeout: Duration) -> Result<serde_json::Value, Error> {
-    let deadline = Instant::now() + timeout;
-    let candidates: Vec<Candidate> = usb_candidates()
-        .map_err(Error::Transport)?
+    let deadline = Deadline::start(timeout)?;
+    let candidates = deadline.probe(|_| usb_candidates())?;
+    let mut dongles = Vec::new();
+    for candidate in candidates
         .into_iter()
         .filter(|candidate| candidate.link == Link::Esb)
-        .collect();
-    let cancel = Cancellation::default();
-    let mut dongles = Vec::with_capacity(candidates.len());
-    for candidate in candidates {
-        let _ = remaining_timeout(deadline)?;
+    {
         let (mode, firmware_version) =
-            Dongle::open_with_version(&candidate, &cancel).map_err(Error::Transport)?;
+            deadline.probe(|cancel| Dongle::open_with_version(&candidate, cancel))?;
         let (mode_name, boards) = match mode {
             Mode::Search(dongle) => {
-                let _ = remaining_timeout(deadline)?;
-                let scanned = dongle.scan_boards(&cancel).map_err(Error::Transport)?;
+                let scanned = deadline.probe(|cancel| dongle.scan_boards(cancel))?;
                 let boards = scanned
                     .into_iter()
                     .map(|board| {
@@ -113,16 +180,16 @@ pub(crate) fn discover_dongles(timeout: Duration) -> Result<serde_json::Value, E
             "boards": boards,
         }));
     }
+    deadline.finish()?;
     Ok(serde_json::Value::Array(dongles))
 }
 
 pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, Error> {
     let (port, board_id) = parse_esb_address(address)?;
-    let deadline = Instant::now() + timeout;
-    let candidate = find_esb_candidate(port)?;
-    let cancel = Cancellation::default();
-    let (mode, _version) =
-        Dongle::open_with_version(&candidate, &cancel).map_err(Error::Transport)?;
+    let deadline = Deadline::start(timeout)?;
+    let candidates = deadline.probe(|_| usb_candidates())?;
+    let candidate = find_esb_candidate_in(candidates, port)?;
+    let (mode, _) = deadline.probe(|cancel| Dongle::open_with_version(&candidate, cancel))?;
     match mode {
         Mode::Search(dongle) => {
             let Some(id) = board_id else {
@@ -131,11 +198,10 @@ pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, E
                         .into(),
                 ));
             };
-            let _ = remaining_timeout(deadline)?;
-            let identity = dongle.identify(id, &cancel).map_err(Error::Transport)?;
-            let remaining = remaining_timeout(deadline)?;
+            let identity = deadline.probe(|cancel| dongle.identify(id, cancel))?;
+            // The managed session owns its timeout and a separate live token.
             Stm32Device::connect_with_driver(
-                remaining,
+                deadline.finish()?,
                 move |commands, sink| {
                     spawn_selected_dongle(
                         dongle,
@@ -157,50 +223,10 @@ pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, E
                         .into(),
                 ));
             }
-            let remaining = remaining_timeout(deadline)?;
-            Stm32Device::connect("serial", &candidate.key, remaining)
+            Stm32Device::connect("serial", &candidate.key, deadline.finish()?)
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_esb_address_accepts_port_and_board_id() {
-        assert_eq!(parse_esb_address("COM28").unwrap(), ("COM28", None));
-        assert_eq!(
-            parse_esb_address("/dev/ttyACM0").unwrap(),
-            ("/dev/ttyACM0", None)
-        );
-        assert_eq!(
-            parse_esb_address("COM28?board=A344B3C4FCB2E83F").unwrap(),
-            ("COM28", Some(0xA344_B3C4_FCB2_E83F))
-        );
-        assert_eq!(
-            parse_esb_address("/dev/ttyACM0?board=a344b3c4fcb2e83f").unwrap(),
-            ("/dev/ttyACM0", Some(0xA344_B3C4_FCB2_E83F))
-        );
-    }
-
-    #[test]
-    fn parse_esb_address_rejects_malformed_inputs() {
-        for bad in [
-            "",
-            "?board=A344B3C4FCB2E83F",
-            "COM28?",
-            "COM28?id=A344B3C4FCB2E83F",
-            "COM28?board=",
-            "COM28?board=A344",
-            "COM28?board=ZZZZZZZZZZZZZZZZ",
-            "COM28?board=0000000000000000",
-            "COM28?board=A344B3C4FCB2E83F&extra=1",
-        ] {
-            assert!(
-                parse_esb_address(bad).is_err(),
-                "expected error for ESB address {bad:?}"
-            );
-        }
-    }
-}
+mod tests;

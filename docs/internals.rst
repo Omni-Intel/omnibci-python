@@ -6,7 +6,11 @@
 Python 辅助接口
 ---------------
 
-位于 ``python/omnibci/api.py``：
+``python/omnibci/api.py`` 保留 ``Board`` 及原有导入路径。应用代码可继续从 ``omnibci`` 导入公开类型。各模块的职责如下。
+
+* ``config.py`` 校验配置、设备类型和超时参数。``models.py`` 定义设备信息、快照、触发事件和测量结果。
+* ``discovery.py`` 处理串口、BLE 和 ESB 枚举。``samples.py`` 负责样本切片、合并及离线解码。
+* ``_impedance/esp32.py`` 和 ``_impedance/stm32.py`` 分别管理两种板卡的测量流程。``_impedance/common.py`` 负责停采确认、窗口采集和异常恢复。``impedance.py`` 提供 NumPy 估算算法。
 
 .. list-table::
    :header-rows: 1
@@ -40,9 +44,10 @@ Python 辅助接口
 原生扩展
 --------
 
-``omnibci._native`` 由 ``src/lib.rs`` 实现，类型声明位于
-``python/omnibci/_native.pyi``。该层读取返回缓冲区字典，公开 Python 层负责
-转换成 SampleBatch，并实现固定长度读取和剩余样本缓存。
+``src/lib.rs`` 注册 ``omnibci._native``，类型声明位于 ``python/omnibci/_native.pyi``。
+``device.rs`` 持有 SDK 会话，``config.rs`` 转换配置与元数据，``error.rs`` 映射异常。
+``discovery.rs`` 提供设备枚举接口，``esb.rs`` 处理 Dongle 探测和选板，``trigger.rs`` 包装触发器。
+``decode.rs`` 调用 SDK 离线解析器，和实时采集共用 ``samples.rs`` 封装的缓冲区字典。Python 层将其转换成 SampleBatch，并实现固定长度读取和剩余样本缓存。
 
 .. code-block:: python
 
@@ -53,12 +58,15 @@ Python 辅助接口
        def stop(self, timeout: float) -> None: ...
        def close(self, timeout: float) -> None: ...
        def configure(self, config_json: str, timeout: float) -> None: ...
+       def set_lead_off(self, mask: int, timeout: float) -> None: ...
+       def scan_impedance_esp32(self, mask: int, series_kohm: float, timeout: float) -> tuple[list[float | None], int, int] | None: ...
        def snapshot_json(self) -> str: ...
        def read(self, timeout: float) -> dict[str, Any]: ...
        def read_triggers_json(self) -> str: ...
 
    def serial_ports() -> list[str]: ...
    def discover_ble_json(timeout: float, device_type: str = "esp32") -> str: ...
+   def discover_dongles_json(timeout: float) -> str: ...
    def decode_frames(data: bytes, gains: tuple[int, ...], device_type: str = "esp32") -> dict[str, Any]: ...
 
    class NativeTriggerController:
@@ -75,18 +83,11 @@ Python 辅助接口
 除 ``PartialReadError`` 在 Python 层定义外，公开异常均由原生扩展定义并重新导出。
 原生扩展同时提供 ``SDK_VERSION`` 和 ``SDK_REVISION``。
 
-Impedance sample isolation
-------------------------------
+阻抗样本隔离与恢复
+------------------
 
-The ESP32 SDK session now routes confirmed LOFF samples and stop-tail frames
-into a separate bounded queue. The native adapter selects ``read_impedance``
-while excitation is active; ``Board`` still holds its transaction lock through
-configuration, collection, cleanup and restoration. Public ``Board.read`` and
-``Board.measure_impedance`` signatures are unchanged. Other threads cannot
-consume a measurement window through the same Board.
+``Board`` 在配置、采样、清理和恢复期间持有同一把锁，防止其他线程从同一设备读取测量窗口。``measure_impedance()`` 的窗口默认 4 秒，可设为 1–60 秒。Python 层负责采集超时、削波判断、无效结果和 NumPy 估算。
 
-Python retains the NumPy estimator and its default 4-second, configurable
-1–60-second window. The SDK also provides reusable Rust estimation and bounded
-window components for Rust consumers; it does not impose a fixed duration or
-replace Python's timeout, clipping, all-invalid result or cleanup semantics.
-STM32 continues to use its existing Python-side session transaction.
+ESP32 主机测量时，SDK 将 LOFF 样本和停采尾包送入独立队列，原生绑定通过 ``read_impedance`` 读取。BLE 停采期间可能收到超过 128 批的尾包。SDK 确认 ``set_lead_off(0)`` 成功后清空阻抗队列，Python 无需逐批读取。只有确认 LOFF 已关闭后才恢复原 BIAS 配置。板端扫描由 SDK 负责退出，失败时不会改用主机测量。
+
+STM32 使用共享 EEG 队列，在确认停采后排空测量尾包，再通过配置写入和回读确认 LOFF 已关闭。两种板卡在无法确认恢复时都会隔离会话，保留原始错误，并把清理期间的异常附加到原始错误的注释中。

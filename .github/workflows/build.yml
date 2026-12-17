@@ -96,8 +96,7 @@ jobs:
           uv pip install --reinstall --no-deps dist/*.whl
           uv run --no-sync python -m pytest -q
           uv run --no-sync python tests/check_artifacts.py
-          uv run --no-sync ruff check python tests examples
-          uv run --no-sync ruff format --check python tests examples
+          uv run --no-sync python .github/scripts/check_ruff.py
           uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
       - uses: actions/setup-python@v6
         with:
@@ -110,7 +109,7 @@ jobs:
           uv sync --locked --all-extras --no-install-project --python 3.14
           uv sync --locked --all-extras --python 3.14
           uv pip install --python .venv-py314 --reinstall --no-deps dist/*.whl
-          uv run --no-sync --python 3.14 python -m pytest -q
+          uv run --no-sync --python 3.14 python -m pytest -q --import-mode=importlib
           uv run --no-sync --python 3.14 python tests/check_artifacts.py
       - uses: actions/upload-artifact@v6
         with:

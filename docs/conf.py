@@ -1,7 +1,7 @@
 """Sphinx configuration; building the docs does not import the native SDK."""
 
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 with (ROOT / "pyproject.toml").open("rb") as stream:

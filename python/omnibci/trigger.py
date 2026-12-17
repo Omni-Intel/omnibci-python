@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import _native
-from .api import _timeout
+from .config import _timeout
 
 
 class TriggerController:

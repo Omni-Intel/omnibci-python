@@ -540,9 +540,8 @@ dependencies = [
 
 [[package]]
 name = "omnibci-python"
-version = "0.3.4"
+version = "0.3.6"
 dependencies = [
- "crossbeam-channel",
  "omnibci-sdk",
  "pyo3",
  "serde",
@@ -551,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "omnibci-sdk"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "btleplug",
  "crossbeam-channel",

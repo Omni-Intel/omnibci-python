@@ -1,0 +1,175 @@
+"""Immutable descriptions of devices, snapshots, events and measurements."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from . import impedance
+from .config import FrontendConfig, Stm32Config
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    id: str
+    name: str
+    transport: Literal["serial", "ble", "esb"]
+    address: str
+    rssi_dbm: int | None = None
+    device_type: Literal["esp32", "stm32"] = "esp32"
+
+    @property
+    def endpoint(self) -> str:
+        return f"{self.transport}://{self.id}"
+
+
+@dataclass(frozen=True)
+class DongleBoardInfo:
+    """One STM32/E73 board discovered through a search-mode ESB dongle."""
+
+    id: str
+    port: str
+    rssi_dbm: int | None = None
+    owner: Literal["idle", "ble", "esb", "draining"] | None = None
+
+    @property
+    def is_occupied(self) -> bool:
+        return self.owner is not None and self.owner != "idle"
+
+    @property
+    def endpoint(self) -> str:
+        return f"esb://{self.port}?board={self.id}"
+
+
+@dataclass(frozen=True)
+class DongleInfo:
+    """One ESB USB dongle probed via ``discovery::Dongle::open_with_version``."""
+
+    port: str
+    mode: Literal["search", "bound", "legacy"]
+    firmware_version: str | None = None
+    boards: tuple[DongleBoardInfo, ...] = ()
+
+    @property
+    def endpoint(self) -> str:
+        return f"esb://{self.port}"
+
+
+@dataclass(frozen=True)
+class ComponentFirmware:
+    """Independently reported firmware provenance for one device component.
+
+    ``state`` is one of ``available``, ``unsupported``, ``timeout`` or
+    ``read_failed``. Version, revision and dirty are absent when the component
+    cannot report trustworthy provenance.
+    """
+
+    version: str | None = None
+    revision: str | None = None
+    dirty: bool | None = None
+    state: str = ""
+    protocol: str = ""
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> ComponentFirmware:
+        return cls(
+            version=value.get("version"),
+            revision=value.get("revision"),
+            dirty=value.get("dirty"),
+            state=value.get("state", ""),
+            protocol=value.get("protocol", ""),
+        )
+
+
+@dataclass(frozen=True)
+class DeviceMetadata:
+    firmware: str
+    hardware: str
+    protocol: str
+    stm32: ComponentFirmware | None = None
+    e73: ComponentFirmware | None = None
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> DeviceMetadata:
+        # Older ESP32 snapshots and mocks omit the component fields entirely.
+        return cls(
+            firmware=value["firmware"],
+            hardware=value["hardware"],
+            protocol=value["protocol"],
+            stm32=(
+                ComponentFirmware._from_wire(value["stm32"])
+                if value.get("stm32")
+                else None
+            ),
+            e73=(
+                ComponentFirmware._from_wire(value["e73"]) if value.get("e73") else None
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    state: str
+    metadata: DeviceMetadata | None
+    config: FrontendConfig | Stm32Config | None
+    generation: int
+    samples: int
+    missing_samples: int
+    crc_errors: int
+    ble: dict[str, int]
+    error: str | None
+
+
+@dataclass(frozen=True)
+class ImpedanceResult:
+    """One ESP32 or STM32 lead-off measurement.
+
+    ``values_kohm`` has 8 or 32 entries, matching the device. Channels outside ``mask``, channels
+    rejected by full-scale clipping and channels without enough finite valid
+    samples stay None. ``clipped_mask`` is restricted to ``mask``.
+    """
+
+    mask: int
+    series_kohm: float
+    values_kohm: tuple[float | None, ...]
+    clipped_mask: int
+
+
+@dataclass(frozen=True)
+class ImpedanceScanResult:
+    """One ESP32 automatic per-channel impedance scan round.
+
+    The SDK selects a verified firmware round or host-side, single-channel
+    A9 measurements. Both paths preserve channel positions and return only
+    after excitation is off and the original configuration has been restored.
+
+    ``values_kohm`` has 8 entries: connected channels below
+    ``open_threshold_kohm`` report their estimated impedance in kOhm, while
+    open, clipped, invalid, or unselected channels are ``None``.
+    ``raw_values_kohm`` retains the unthresholded per-channel kOhm estimates
+    before open classification. ``open_mask`` marks channels classified as open
+    (>= ``open_threshold_kohm``, full-scale clipped, or missing valid carrier).
+    """
+
+    mask: int
+    series_kohm: float
+    values_kohm: tuple[float | None, ...]
+    raw_values_kohm: tuple[float | None, ...]
+    open_mask: int
+    clipped_mask: int
+    open_threshold_kohm: float = impedance.ESP32_SCAN_OPEN_KOHM
+
+
+@dataclass(frozen=True)
+class TriggerTiming:
+    trigger_timestamp_us: int
+    anchor_timestamp_us: int
+
+
+@dataclass(frozen=True)
+class TriggerEvent:
+    generation: int
+    code: int
+    sequence: int
+    source_timestamp_ms: int | None
+    timing: TriggerTiming | None

@@ -1,6 +1,6 @@
 # OmniBCI Python
 
-OmniBCI Python 0.3.4 使用 [omnibci-sdk 0.5.5](https://github.com/Omni-Intel/omnibci-sdk/commit/a48540c2e326f9494538a92b6280f167de65eb75)。本版已进行离线验证，文中的实板记录仅适用于各自标注的历史版本。
+当前开发分支为 OmniBCI Python 0.3.6，使用含 STM32 停采修复的 omnibci-sdk 0.5.6（`70719fe`）。通过 ESB Dongle 重连后可直接调用 `measure_impedance()`。已发布的 0.3.4 wheel 使用较早的 SDK 提交（`a48540c`），可通过 `omnibci.SDK_REVISION` 区分。
 
 独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（Legacy/V1 固件 0.26.5 起支持 250 / 500 / 1000 Hz，BLE 自动协商 V5 无损压缩），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
 
@@ -175,6 +175,7 @@ cd omnibci-python
 uv sync --locked --all-extras
 uv run --no-sync maturin develop
 uv run --no-sync python -m pytest -q
+uv run --no-sync python .github/scripts/check_ruff.py
 cargo test --locked
 cargo fmt --check
 cargo clippy --locked -- -D warnings

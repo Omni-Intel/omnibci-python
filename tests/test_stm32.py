@@ -1,24 +1,11 @@
-import binascii
 import json
 
 import numpy as np
 import omnibci as o
 import pytest
 
-
-def frame(sequence=0, rate_code=0):
-    data = bytearray(128)
-    data[:4] = b"\xa5\x5a\x03\x01"
-    data[4:8] = sequence.to_bytes(4, "little")
-    data[12:24] = b"\xc0\x00\x01" * 4
-    data[24] = 3
-    values = [0, 1, -1, 8388607, -8388608, 42, -42, 1234] * 4
-    for i, value in enumerate(values):
-        data[25 + 3 * i : 28 + 3 * i] = (value & 0xFFFFFF).to_bytes(3, "big")
-    data[124] = rate_code
-    data[125] = 4
-    data[126:] = binascii.crc_hqx(data[:126], 0xFFFF).to_bytes(2, "little")
-    return bytes(data)
+from .helpers.devices import FakeDevice
+from .helpers.frames import stm32_frame as frame
 
 
 def test_stm32_decode():
@@ -110,7 +97,6 @@ def test_stm32_config_sample_rate_roundtrip(sample_rate_hz):
 
 
 def test_discovery_type_is_retained_and_conflicts_rejected(monkeypatch):
-    import json
 
     calls = []
     monkeypatch.setattr(
@@ -139,9 +125,6 @@ def test_discovery_type_is_retained_and_conflicts_rejected(monkeypatch):
 
 
 def test_stm32_snapshot_and_config_type():
-    import json
-
-    from test_api import FakeDevice
 
     native = FakeDevice()
     snapshot = json.loads(native.snapshot_json())
@@ -158,7 +141,6 @@ def test_stm32_snapshot_and_config_type():
 
 
 def test_stm32_fixed_read_partial_and_immutable_combination():
-    from test_api import FakeDevice
 
     def packed(seq):
         return o._native.decode_frames(frame(seq), [24] * 32, "stm32")
@@ -192,7 +174,6 @@ def test_packed_shape_rejected():
 
 
 def test_malformed_native_batch_keeps_consumed_partial():
-    from test_api import FakeDevice
 
     first = o._native.decode_frames(frame(1), [24] * 32, "stm32")
     malformed = o._native.decode_frames(frame(2), [24] * 32, "stm32")
@@ -316,3 +297,13 @@ def test_native_esb_endpoint_validation():
         o.Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="esp32")
     with pytest.raises(o.ConfigurationError):
         o.Board.connect("esb://COM28?board=INVALID", device_type="stm32")
+
+
+def test_expired_esb_requests_report_timeout_before_usb_access():
+    # Positive in Python but shorter than one nanosecond in Rust.
+    with pytest.raises(o.DeviceTimeoutError):
+        o.Board.connect(
+            "esb://omnibci-invalid-test-port", device_type="stm32", timeout=1e-12
+        )
+    with pytest.raises(o.DeviceTimeoutError):
+        o.Board.discover_dongles(timeout=1e-12)
