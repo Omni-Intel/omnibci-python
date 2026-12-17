@@ -33,9 +33,15 @@
 SDK 升级与历史实机记录
 ----------------------
 
-当前版本 ``0.3.4`` 固定 ``omnibci-sdk`` 0.5.5（提交 ``a48540c2e326f9494538a92b6280f167de65eb75``），
+当前开发分支固定 ``omnibci-sdk`` 0.5.5（提交 ``cc0d970ec69aad23ef510d71b6fac9b9e3b91358``），修复了 STM32 经 ESB Dongle 重连后首次测阻抗时把历史样本误报为丢失的问题。可通过 ``omnibci.SDK_REVISION`` 核对已安装扩展。
+
+2026-12-17 在 Windows、CPython 3.11.15 上用该提交测试 32 导 STM32 32.10.5、E73 0.8.3 和 ESB Dongle 0.2.1（搜索模式，250 Hz）。保留上轮无线采集计数重连，立即测阻抗和等待 3 秒后测阻抗各 5 次，全部成功。每次测量窗口 4 秒，结束后均已停采、关闭 LOFF 并恢复 BIAS。另测同一连接重复停采、连续测量两次阻抗和重新启动 EEG，均通过。本次未验证阻抗值标定。
+
+要在实板上复测，单独将 ``OMNIBCI_TEST_ESB_IMPEDANCE_ENDPOINT`` 设为目标板的 ``esb://`` 地址，执行 ``python -m pytest tests/test_hardware.py -k esb_impedance``。该测试先采集普通 EEG，正常停止并关闭连接，再重连并立即测量 32 导阻抗。测试会开启 LOFF 激励，请在空闲的测试板上运行。
+
+已发布的 ``0.3.4`` 固定 ``omnibci-sdk`` 0.5.5（提交 ``a48540c2e326f9494538a92b6280f167de65eb75``），
 为 :py:meth:`omnibci.Board.scan_impedance_esp32` 接入 ESP32 板端自动阻抗扫描与主机 ``0xA9`` 自动选择（详见 :doc:`impedance`）。
-本版尚未进行实板验证。以下为 Python 0.2.0 与 SDK 0.3.1 的历史记录。
+以下为 Python 0.2.0 与 SDK 0.3.1 的历史记录。
 
 2026-10-29 升级到 SDK 0.3.1，固定提交 ``54fbad405c05bfef813f7acb323e5f0c73153092``。公开 Python API 与包版本 0.2.0 保持不变。阻抗测量继续使用停采、配置、采集及恢复流程；此次升级不新增自动型号识别或 live-LOFF 的 Python 参数。
 
