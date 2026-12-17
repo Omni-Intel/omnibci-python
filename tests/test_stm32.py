@@ -316,3 +316,13 @@ def test_native_esb_endpoint_validation():
         o.Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="esp32")
     with pytest.raises(o.ConfigurationError):
         o.Board.connect("esb://COM28?board=INVALID", device_type="stm32")
+
+
+def test_expired_esb_requests_report_timeout_before_usb_access():
+    # Positive in Python but shorter than one nanosecond in Rust.
+    with pytest.raises(o.DeviceTimeoutError):
+        o.Board.connect(
+            "esb://omnibci-invalid-test-port", device_type="stm32", timeout=1e-12
+        )
+    with pytest.raises(o.DeviceTimeoutError):
+        o.Board.discover_dongles(timeout=1e-12)

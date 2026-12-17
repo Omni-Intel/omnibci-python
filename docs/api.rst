@@ -18,7 +18,7 @@ Board
       连接设备并等待 SDK 确认就绪。
 
       :param device: ``serial://PORT``、``ble://KEY``、``esb://PORT[?board=ID]`` 或设备/Dongle 发现返回的对象。
-      :param timeout: 连接超时秒数，范围 ``(0, 60]``。
+      :param timeout: 连接超时秒数，范围 ``(0, 60]``。ESB 连接的端口枚举、Dongle 探测、选板及会话建立共用这一时限。
       :param device_type: ``"esp32"`` 或 ``"stm32"``；省略时使用发现对象中的类型（Dongle 对象固定为 ``"stm32"``），字符串入口默认为 ESP32。
 
    .. py:staticmethod:: discover(*, transport: str = "serial", timeout: float = 10.0, device_type: str = "esp32") -> list[DeviceInfo]
@@ -29,6 +29,8 @@ Board
    .. py:staticmethod:: discover_dongles(*, timeout: float = 10.0) -> list[DongleInfo]
 
       探测已连接的 ESB USB Dongle，返回每个接收器的串口、工作模式（``"search"`` / ``"bound"`` / ``"legacy"``）、可选固件版本以及在 ``"search"`` 模式下扫描到的采集板列表。
+
+      所有接收器共用一次调用的超时时间。超时后 SDK 在下一次检查取消信号时停止探测，抛出 ``DeviceTimeoutError``。正在执行的系统端口枚举或串口读写可能稍后才返回。
 
    .. py:property:: snapshot
       :type: Snapshot
