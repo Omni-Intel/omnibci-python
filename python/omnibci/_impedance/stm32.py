@@ -5,19 +5,20 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from . import _native, impedance
-from ._impedance import (
+from .. import _native, impedance
+from ..config import _IMPEDANCE_MODES, Stm32Config, _timeout
+from ..models import ImpedanceResult
+from .common import (
     collect_window,
-    discard_tail,
+    estimate,
+    recover,
     stop_acquisition,
     stop_before_measurement,
     validate_window,
 )
-from .config import _IMPEDANCE_MODES, Stm32Config, _timeout
-from .models import ImpedanceResult
 
 if TYPE_CHECKING:
-    from .api import Board
+    from ..api import Board
 
 
 def measure(
@@ -86,7 +87,6 @@ def measure(
         excitation_started = False
         try:
             stop_before_measurement(board)
-            board._pending.clear()
             excitation_started = True
             board.configure(measurement)
             if board.get_config() != measurement:
@@ -96,94 +96,31 @@ def measure(
             board.start()
             window = collect_window(board, timeout, window_seconds)
             stop_acquisition(board)
-        except BaseException as primary:
-            _cleanup(board, restore, primary, excitation_started)
-            raise
-        try:
-            discard_tail(board)
+            _discard_tail(board)
             board.configure(restore)
             if board.get_config() != restore:
                 raise _native.TransportError(
                     "restored STM32 configuration readback does not match"
                 )
         except BaseException as primary:
-            _cleanup(board, restore, primary, True)
-            raise
-        values, clipped_mask = impedance.estimate_impedance_kohm(
-            window.eeg_uv,
-            window.raw_counts,
-            window.sequence,
-            window.valid,
-            mask=effective_mask,
-            series_kohm=series_kohm,
-            sample_rate_hz=window.sample_rate_hz,
-        )
-        return ImpedanceResult(
-            mask=effective_mask,
-            series_kohm=series_kohm,
-            values_kohm=values,
-            clipped_mask=clipped_mask,
-        )
-
-
-def _cleanup(
-    board: Board,
-    restore: Stm32Config,
-    primary: BaseException,
-    excitation_started: bool,
-) -> None:
-    problems: list[str] = []
-    restore_confirmed = False
-    state = None
-    try:
-        state = board.snapshot.state
-    except BaseException as error:
-        problems.append(f"state check failed: {error}")
-    if state in ("streaming", "starting", "stopping"):
-        try:
-            stop_acquisition(board)
-            state = board.snapshot.state
-        except BaseException as error:
-            problems.append(f"stop failed: {error}")
-    if excitation_started and state == "ready":
-        try:
-            discard_tail(board)
-        except BaseException as error:
-            problems.append(f"stale sample drain failed: {error}")
-        try:
-            board.configure(restore)
-            if board.get_config() != restore:
-                problems.append("restored configuration readback does not match")
-            else:
-                restore_confirmed = True
-        except BaseException as error:
-            problems.append(f"restore failed: {error}")
-    elif excitation_started:
-        if state == "faulted":
-            # The SDK delivers queued samples before its fault. Discard
-            # them, then accept the fault as the primary error.
-            try:
-                discard_tail(board)
-            except BaseException:
-                pass
-        problems.append(f"device did not reach a confirmed ready state (state {state})")
-    board._pending.clear()
-    if problems and excitation_started and not restore_confirmed:
-        # Match GUI recovery: isolate uncertain hardware and ask the native
-        # owner for best-effort LOFF shutdown, without claiming restoration.
-        try:
-            board.close()
-        except BaseException as error:
-            problems.append(f"close failed: {error}")
-        finally:
-            board._closed = True
-    if problems:
-        detail = "; ".join(problems)
-        if excitation_started and not restore_confirmed:
-            note = (
-                "impedance cleanup did not confirm LOFF disabled; "
-                f"electrode excitation may remain enabled: {detail}"
+            recover(
+                board,
+                restore,
+                primary,
+                excitation_started,
+                drain=lambda: _discard_tail(board),
             )
-        else:
-            note = f"impedance cleanup did not complete: {detail}"
-        primary.add_note(note)
+            raise
+        return estimate(window, effective_mask, series_kohm)
+
+
+def _discard_tail(board: Board) -> None:
+    """Drain STM32 measurement batches from its shared EEG queue."""
+    board._clear_pending()
+    try:
+        # The native queue holds at most 128 batches after confirmed STOP.
+        for _ in range(129):
+            board.read(None, timeout=0.001)
+    except _native.DeviceTimeoutError:
+        return
+    raise _native.TransportError("impedance sample queue did not drain after stop")

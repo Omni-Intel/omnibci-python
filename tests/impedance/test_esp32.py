@@ -190,6 +190,8 @@ def test_lead_off_disable_failure_reports_unconfirmed_loff_and_closes():
     note = " ".join(error.value.__notes__)
     assert "LOFF" in note
     assert "may remain enabled" in note
+    # No BIAS restore command until LOFF disable is confirmed.
+    assert [config["bias_mask"] for config in configure_calls(fake)] == [0]
     assert board._closed
 
 

@@ -6,18 +6,20 @@ import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Callable
 
-from . import _native, impedance
-from ._impedance import (
+from .. import _native, impedance
+from ..config import _IMPEDANCE_MODES, FrontendConfig, _timeout
+from ..models import ImpedanceResult, ImpedanceScanResult
+from .common import (
     collect_window,
+    estimate,
+    recover,
     stop_acquisition,
     stop_before_measurement,
     validate_window,
 )
-from .config import _IMPEDANCE_MODES, FrontendConfig, _timeout
-from .models import ImpedanceResult, ImpedanceScanResult
 
 if TYPE_CHECKING:
-    from .api import Board
+    from ..api import Board
 
 _LEAD_OFF_TIMEOUT_S = 3.0
 
@@ -100,9 +102,8 @@ def _measurement_config(
 def _prepare(board: Board, original: FrontendConfig) -> None:
     try:
         stop_before_measurement(board)
-        board._pending.clear()
     except BaseException as primary:
-        _cleanup(board, original, primary, False)
+        recover(board, original, primary, excitation_started=False)
         raise
 
 
@@ -139,23 +140,15 @@ def _measure_a9(
                 "restored frontend configuration readback does not match"
             )
     except BaseException as primary:
-        _cleanup(board, original, primary, True)
+        recover(
+            board,
+            original,
+            primary,
+            excitation_started=True,
+            disable_lead_off=lambda: _set_lead_off(board, 0),
+        )
         raise
-    values, clipped_mask = impedance.estimate_impedance_kohm(
-        window.eeg_uv,
-        window.raw_counts,
-        window.sequence,
-        window.valid,
-        mask=mask,
-        series_kohm=series_kohm,
-        sample_rate_hz=window.sample_rate_hz,
-    )
-    return ImpedanceResult(
-        mask=mask,
-        series_kohm=series_kohm,
-        values_kohm=values,
-        clipped_mask=clipped_mask,
-    )
+    return estimate(window, mask, series_kohm)
 
 
 def scan(
@@ -201,12 +194,7 @@ def scan(
                 primary.add_note(
                     "firmware scan did not confirm a ready state; session closed"
                 )
-                try:
-                    board.close()
-                except BaseException as error:
-                    primary.add_note(f"close failed: {error}")
-                finally:
-                    board._closed = True
+                board._isolate(primary)
             raise
 
         values: list[float | None] = [None] * 8
@@ -269,66 +257,3 @@ def _set_lead_off(board: Board, mask: int) -> None:
     # The native call waits for a fresh 0xA9 readback matching the mask and
     # the confirmed reference, mode and enabled channels.
     board._device.set_lead_off(mask, _LEAD_OFF_TIMEOUT_S)
-
-
-def _cleanup(
-    board: Board,
-    original: FrontendConfig,
-    primary: BaseException,
-    excitation_started: bool,
-) -> None:
-    problems: list[str] = []
-    restore_confirmed = False
-    loff_disabled = not excitation_started
-    state = None
-    try:
-        state = board.snapshot.state
-    except BaseException as error:
-        problems.append(f"state check failed: {error}")
-    if state in ("streaming", "starting", "stopping"):
-        try:
-            stop_acquisition(board)
-            state = board.snapshot.state
-        except BaseException as error:
-            problems.append(f"stop failed: {error}")
-    if excitation_started and state == "ready":
-        try:
-            _set_lead_off(board, 0)
-            loff_disabled = True
-        except BaseException as error:
-            problems.append(f"LOFF disable failed: {error}")
-        try:
-            board.configure(original)
-            if board.get_config() != original:
-                problems.append("restored configuration readback does not match")
-            else:
-                restore_confirmed = True
-        except BaseException as error:
-            problems.append(f"restore failed: {error}")
-    elif excitation_started:
-        problems.append(f"device did not reach a confirmed ready state (state {state})")
-    board._pending.clear()
-    if problems and excitation_started and (not restore_confirmed or not loff_disabled):
-        # Match GUI recovery: isolate uncertain hardware and ask the native
-        # owner for best-effort LOFF shutdown, without claiming restoration.
-        try:
-            board.close()
-        except BaseException as error:
-            problems.append(f"close failed: {error}")
-        finally:
-            board._closed = True
-    if problems:
-        detail = "; ".join(problems)
-        if excitation_started and not loff_disabled:
-            note = (
-                "impedance cleanup did not confirm LOFF disabled; "
-                f"electrode excitation may remain enabled: {detail}"
-            )
-        elif excitation_started and not restore_confirmed:
-            note = (
-                "impedance cleanup disabled LOFF but did not confirm the "
-                f"original configuration; the session was closed: {detail}"
-            )
-        else:
-            note = f"impedance cleanup did not complete: {detail}"
-        primary.add_note(note)

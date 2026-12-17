@@ -8,7 +8,8 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _impedance_esp32, _impedance_stm32, _native, discovery, impedance
+from . import _native, discovery, impedance
+from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
     Stm32Config,
@@ -138,6 +139,19 @@ class Board:
             raise _native.InvalidStateError("configuration has not been confirmed")
         return config
 
+    def _clear_pending(self) -> None:
+        self._pending.clear()
+
+    def _isolate(self, primary: BaseException) -> None:
+        """Retire a failed session even if the native close also fails."""
+        try:
+            self.close()
+        except BaseException as error:
+            primary.add_note(f"close failed: {error}")
+        finally:
+            self._closed = True
+            self._clear_pending()
+
     def _ensure_open(self) -> None:
         if self._closed:
             raise _native.DisconnectedError("board is closed")
@@ -156,7 +170,7 @@ class Board:
         with self._lock:
             self._ensure_open()
             self._device.start(_timeout(timeout))
-            self._pending.clear()
+            self._clear_pending()
 
     def read_triggers(self) -> tuple[TriggerEvent, ...]:
         """Drain currently available STM32 events independently of EEG reads.
@@ -235,7 +249,7 @@ class Board:
         is the explicit host A9 path. Use scan_impedance_esp32() to select a
         firmware-owned scan automatically when available.
         """
-        backend = _impedance_stm32 if self._device_type == "stm32" else _impedance_esp32
+        backend = stm32 if self._device_type == "stm32" else esp32
         return backend.measure(
             self,
             mask=mask,
@@ -267,7 +281,7 @@ class Board:
         runs in ascending order after firmware restoration or after each
         host window. A failed firmware scan never starts an A9 measurement.
         """
-        return _impedance_esp32.scan(
+        return esp32.scan(
             self,
             mask=mask,
             series_kohm=series_kohm,
@@ -290,7 +304,7 @@ class Board:
                 return
             self._device.close(_timeout(timeout))
             self._closed = True
-            self._pending.clear()
+            self._clear_pending()
 
     def __enter__(self) -> Board:
         self._ensure_open()

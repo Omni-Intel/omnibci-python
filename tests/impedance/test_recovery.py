@@ -176,3 +176,25 @@ def test_unconfirmed_restoration_isolates_failed_session(rig):
     with pytest.raises(o.DisconnectedError):
         board.start()
     assert any(name == "close" for name, _ in fake.calls)
+
+
+def test_failed_close_does_not_replace_measurement_error_or_reopen_session(rig):
+    primary = o.ConfigurationError("measurement rejected")
+    fake = rig.FakeDevice(
+        state="ready",
+        configure_failures=[primary, o.ConfigurationError("restore rejected")],
+    )
+
+    def fail_close(timeout):
+        raise o.DisconnectedError("link lost")
+
+    fake.close = fail_close
+    board = o.Board(fake, rig.DEVICE_TYPE)
+    with pytest.raises(o.ConfigurationError) as caught:
+        board.measure_impedance()
+    assert caught.value is primary
+    notes = " ".join(primary.__notes__)
+    assert "link lost" in notes
+    assert "restore rejected" in notes
+    with pytest.raises(o.DisconnectedError, match="closed"):
+        board.start()
