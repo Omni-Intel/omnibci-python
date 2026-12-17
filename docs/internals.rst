@@ -6,7 +6,11 @@
 Python 辅助接口
 ---------------
 
-位于 ``python/omnibci/api.py``：
+``python/omnibci/api.py`` 保留 ``Board`` 及原有导入路径。应用代码可继续从 ``omnibci`` 导入公开类型。各模块的职责如下。
+
+* ``config.py`` 校验配置、设备类型和超时参数。``models.py`` 定义设备信息、快照、触发事件和测量结果。
+* ``discovery.py`` 处理串口、BLE 和 ESB 枚举。``samples.py`` 负责样本切片、合并及离线解码。
+* ``_impedance_esp32.py`` 和 ``_impedance_stm32.py`` 分别管理两种板卡的测量及故障恢复。``_impedance.py`` 负责停采确认、窗口采集和尾包清理。``impedance.py`` 提供 NumPy 估算算法。
 
 .. list-table::
    :header-rows: 1
@@ -40,9 +44,10 @@ Python 辅助接口
 原生扩展
 --------
 
-``omnibci._native`` 由 ``src/lib.rs`` 实现，类型声明位于
-``python/omnibci/_native.pyi``。该层读取返回缓冲区字典，公开 Python 层负责
-转换成 SampleBatch，并实现固定长度读取和剩余样本缓存。
+``src/lib.rs`` 注册 ``omnibci._native``，类型声明位于 ``python/omnibci/_native.pyi``。
+``device.rs`` 持有 SDK 会话，``config.rs`` 转换配置与元数据，``error.rs`` 映射异常。
+``discovery.rs`` 提供设备枚举接口，``esb.rs`` 处理 Dongle 探测和选板，``trigger.rs`` 包装触发器。
+``decode.rs`` 调用 SDK 离线解析器，和实时采集共用 ``samples.rs`` 封装的缓冲区字典。Python 层将其转换成 SampleBatch，并实现固定长度读取和剩余样本缓存。
 
 .. code-block:: python
 
@@ -53,12 +58,15 @@ Python 辅助接口
        def stop(self, timeout: float) -> None: ...
        def close(self, timeout: float) -> None: ...
        def configure(self, config_json: str, timeout: float) -> None: ...
+       def set_lead_off(self, mask: int, timeout: float) -> None: ...
+       def scan_impedance_esp32(self, mask: int, series_kohm: float, timeout: float) -> tuple[list[float | None], int, int] | None: ...
        def snapshot_json(self) -> str: ...
        def read(self, timeout: float) -> dict[str, Any]: ...
        def read_triggers_json(self) -> str: ...
 
    def serial_ports() -> list[str]: ...
    def discover_ble_json(timeout: float, device_type: str = "esp32") -> str: ...
+   def discover_dongles_json(timeout: float) -> str: ...
    def decode_frames(data: bytes, gains: tuple[int, ...], device_type: str = "esp32") -> dict[str, Any]: ...
 
    class NativeTriggerController:
