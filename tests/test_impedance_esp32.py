@@ -131,6 +131,9 @@ class FakeDevice:
             raise failure
         if self.state != "ready":
             raise o.InvalidStateError("lead-off requires a ready board")
+        if not mask:
+            # SDK set_lead_off(0) clears the isolated impedance queue on success.
+            self.batches.clear()
         self.lead_off = mask
 
     def scan_impedance_esp32(self, mask, series_kohm, timeout):
@@ -325,7 +328,7 @@ def test_measure_impedance_stops_measures_restores_and_discards_tail():
     last_stop = max(
         index for index, (name, _) in enumerate(fake.calls) if name == "stop"
     )
-    assert "read" in [name for name, _ in fake.calls[last_stop + 1 :]]
+    assert "read" not in [name for name, _ in fake.calls[last_stop + 1 :]]
     original = replace(DEFAULT_CONFIG, verified=True)
     assert board.get_config() == original
     assert fake.lead_off == 0
@@ -830,3 +833,36 @@ def test_invalid_scan_options_do_not_stop_or_probe(options):
     with pytest.raises(ValueError):
         o.Board(fake).scan_impedance_esp32(**options)
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("tail_batches", [128, 129, 256, 1217])
+def test_ble_impedance_tail_is_discarded_by_sdk_on_loff_disable(tail_batches):
+    values = all_channels(carrier())
+    batches = split_batches(values)
+    fake = FakeDevice(batches=batches + [wire(values[:1])] * tail_batches)
+    board = o.Board(fake)
+
+    result = board.measure_impedance(mask=1)
+
+    assert result.values_kohm[0] == pytest.approx(22.5, abs=1e-3)
+    assert control_calls(fake).count("read") == len(batches)
+    assert lead_off_calls(fake) == [1, 0]
+    assert board.get_config() == replace(DEFAULT_CONFIG, verified=True)
+    assert not fake.batches
+    with pytest.raises(o.DeviceTimeoutError):
+        board.read(timeout=0.01)
+
+
+def test_esp32_failure_cleanup_does_not_read_tail_or_mask_primary_error():
+    fake = FakeDevice(
+        batches=[wire(all_channels(carrier()))] * 256,
+        read_error=o.TransportError("measurement failed"),
+    )
+    board = o.Board(fake)
+    with pytest.raises(o.TransportError, match="measurement failed") as error:
+        board.measure_impedance(mask=1)
+    assert control_calls(fake).count("read") == 1
+    assert not getattr(error.value, "__notes__", [])
+    assert not fake.batches
+    assert lead_off_calls(fake) == [1, 0]
+    assert board.get_config() == replace(DEFAULT_CONFIG, verified=True)

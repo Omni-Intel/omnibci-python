@@ -113,7 +113,7 @@ def collect_window(
 
 
 def discard_tail(board: Board) -> None:
-    """Drop queued measurement samples so a later read cannot return them."""
+    """Drain STM32 measurement batches from its shared EEG queue."""
     board._pending.clear()
     try:
         # The native queue holds at most 128 batches after confirmed STOP.

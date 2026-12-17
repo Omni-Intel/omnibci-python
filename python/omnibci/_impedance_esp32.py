@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Callable
 from . import _native, impedance
 from ._impedance import (
     collect_window,
-    discard_tail,
     stop_acquisition,
     stop_before_measurement,
     validate_window,
@@ -131,7 +130,8 @@ def _measure_a9(
             board, timeout, window_seconds, settle_samples=settle_samples
         )
         stop_acquisition(board)
-        discard_tail(board)
+        # Confirmed LOFF disable also clears the SDK's isolated impedance
+        # queue. A BLE stop can deliver more than the live queue limit.
         _set_lead_off(board, 0)
         board.configure(original)
         if board.get_config() != original:
@@ -293,10 +293,6 @@ def _cleanup(
             problems.append(f"stop failed: {error}")
     if excitation_started and state == "ready":
         try:
-            discard_tail(board)
-        except BaseException as error:
-            problems.append(f"stale sample drain failed: {error}")
-        try:
             _set_lead_off(board, 0)
             loff_disabled = True
         except BaseException as error:
@@ -310,13 +306,6 @@ def _cleanup(
         except BaseException as error:
             problems.append(f"restore failed: {error}")
     elif excitation_started:
-        if state == "faulted":
-            # The SDK delivers queued samples before its fault. Discard
-            # them, then accept the fault as the primary error.
-            try:
-                discard_tail(board)
-            except BaseException:
-                pass
         problems.append(f"device did not reach a confirmed ready state (state {state})")
     board._pending.clear()
     if problems and excitation_started and (not restore_confirmed or not loff_disabled):
