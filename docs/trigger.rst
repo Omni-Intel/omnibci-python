@@ -1,9 +1,7 @@
 硬件触发接收与发送
 ==================
 
-本页对应当前源码，SDK 固定提交为
-``54fbad405c05bfef813f7acb323e5f0c73153092``。
-STM32 采集使用板端 Data CDC 或 E73 BLE，当前固件已移除 ESB Dongle 和模式切换。
+STM32 采集可使用板端 Data CDC、E73 BLE 或 ESB USB Dongle，连接要求见 :doc:`stm32`。
 外部发送板的串口由 :py:class:`omnibci.TriggerController` 独立持有，
 与采集板的 Data CDC、DFU CDC 均不是同一个端口。安装入口见 :doc:`installation`。
 
@@ -23,7 +21,7 @@ uint32 anchor_timestamp_us；Python 整数保留全部位数。
 
 样本提供 source_timestamp_us（uint32 DRDY 微秒时间低 32 位）和
 source_timestamp_valid 掩码。不可用时值为 0、掩码为 False；0 配合 True
-是合法回绕值。SDK 0.3.1 也保留 ESP32 时间字段：0.26.1 为 DRDY 中断入口时间，更早的 serial-v1 固件为组帧时间；可用掩码不保证时间语义。固定长度读取、切片、合批和离线
+是合法回绕值。ESP32 时间字段的含义取决于固件：0.26.1 为 DRDY 中断入口时间，更早的 serial-v1 固件为组帧时间；可用掩码不保证时间语义。固定长度读取、切片、合批和离线
 解码保留这两个数组；SDK 返回的数组只读。
 
 相邻时间戳差值按模 ``2^32`` 计算，例如
@@ -32,10 +30,10 @@ source_timestamp_valid 掩码。不可用时值为 0、掩码为 False；0 配�
 直接用完整 uint64 减去截断的 uint32，也不要把事件取整到 EEG 的整数样点网格。
 SDK 只提供源时间，BDF+ 写入与录制时间轴映射由调用方完成。
 
-32.2.4 时钟前置条件
+设备时钟就绪条件
 -------------------
 
-STM32 32.2.4 在启动稳定后将 EEG 与触发时间统一到 ADS 参考的单调时钟，
+STM32 固件从 32.2.4 起，在启动稳定后将 EEG 与触发时间统一到 ADS 参考的单调时钟，
 字段和单位不变。时序实验前连续采集至少一秒，并通过独立 DFU CDC 的
 ``mcumgr stat clock`` 确认 ``ready=1``。Board 没有此诊断的查询 API，
 仅等待一秒不能证明已稳定；此时间也不代表 UTC 或主机时钟校准。
@@ -49,8 +47,7 @@ EEG 与事件队列独立，采集中必须持续消费两者。事件队列容�
 溢出使采集故障，已保留事件仍可排空，之后的空事件读取报告
 :py:exc:`omnibci.BufferOverflowError`。STOP 保留尾事件，成功 START 清空
 上一代事件。关闭或再次开始前，应排空所需尾部 EEG 和事件。
-ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`，
-它原有的样本采集路径不受影响。
+ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`。
 
 ``read_triggers()`` 仍受 Board 操作锁约束；它不等待新事件，但不能抢占正在
 执行的 read。避免用长时间、大样本数的阻塞读取妨碍事件消费。
@@ -99,7 +96,7 @@ ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`，
 发送端接受 Python int 的 0～255（含 0、重复码），拒绝 bool 等其他类型。
 协议为 10000 baud、8N1 的 A5/code/complement，发送或 flush 失败后串口关闭。
 with 退出会释放端口，重试需重新连接。不要用发送调用时间替代设备源时间。
-BLE 只需按 :doc:`stm32` 的发现与连接方式替换采集端，发送板仍使用自己的串口。
+使用 BLE 或 ESB 时，按 :doc:`stm32` 的发现与连接方式替换采集端，发送板仍使用自己的串口。
 
 离线解码
 --------
@@ -111,17 +108,4 @@ generation=0 的事件。每次创建独立解析器；CRC 错误和末尾半包
 验证基线与限制
 --------------
 
-2026-10-21 的历史 Windows 实机验收使用 STM32 32.2.3、E73 0.5.1 和旧 SDK
-``aa9ab512ecf6243646fbbb23e9432e3c79eac1ec``。USB、BLE 各接收 1,000/1,000
-事件，EEG 缺口、CRC 和源时间/锚点不匹配均为零。Linux/macOS 未实测；
-当时没有 ESB Dongle 硬件，该路径现已退役。这只是短时结果，不验证当前 pin。
-原始本机证据位于 ``D:/workspace/trigger-validation/cc-bindings``，
-其他机器无法通过此路径访问。
-
-当前 SDK 0.3.1 的构建、软件测试及 USB/BLE 采集验证见 :doc:`development`；本次未重跑物理触发测试。软件覆盖超过 ``2^53`` 的精确时间、uint32 回绕、重复/零码、
-同锚点多事件、事件单独到达与拆包、有界队列溢出和 stop/start。
-
-相关设备侧测试摘要、固件身份与复现步骤保存在
-`固件验证索引 <https://github.com/Omni-Intel/omnibci-fw-stm32/blob/a20876d6131ecbf51e4eda595f92f866303d99cf/docs/validation/README.md>`_；
-它们与绑定专属测试范围不同，不能互相替代。以上均为已有证据，本次文档整理
-未新增硬件验收。
+软件测试覆盖超过 ``2^53`` 的精确时间、uint32 回绕、重复码、零码、同锚点多事件、事件单独到达与拆包、有界队列溢出和启停。实机测试使用的固件、SDK 和链路见 :doc:`validation`。

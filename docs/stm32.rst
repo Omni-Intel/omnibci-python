@@ -1,4 +1,4 @@
-STM32 32 导与 E73 BLE
+STM32 32 导采集
 ============================
 
 连接与固件
@@ -48,14 +48,14 @@ ESB USB Dongle 支持使用 ``Board.discover_dongles()`` 探测接收器固件�
 
 ``"bound"`` 或 ``"legacy"`` 模式的 Dongle 使用 ``esb://PORT``（不带 ``?board=...``）。
 
-要求 E73 SPI 桥接固件；实际 TX/RX 均为 2M，MTU 至少 153。链路自检镜像不能
+E73 BLE 直连要求 E73 SPI 桥接固件，实际 TX/RX 均为 2M，MTU 至少 153。链路自检镜像不能
 完成 STM32 配置。STM32 必须支持 32.0.5 系列的 AE/BE 完整配置事务，32.0.4
 不兼容此路径。本绑定不自动重连。
 
 ``board.info.stm32`` 与 ``board.info.e73`` 分别给出各组件独立报告的版本、Git
 revision、dirty、状态和协议；``state`` 为 ``available``、``unsupported``、
 ``timeout`` 或 ``read_failed``。顶层 ``firmware``、``hardware``、``protocol``
-字段继续保留，原有 ESP32 调用不受影响。
+字段也可用于查询设备信息。
 
 配置
 ----
@@ -75,7 +75,7 @@ bit 0 对应 CH1；BIAS 和 LOFF 必须是 enabled 的子集。默认 enabled/bi
 为 ``0xffffffff``，LOFF 为 0，增益为 32 个 24。增益允许 1、2、4、6、8、12、24。
 ``mode`` 使用 ``both_bias``（默认）、``eeg``、``no_bias``、``shorted``、``test``
 字符串，SDK 分别映射到固件编号 0–4；LOFF 仅允许前三种模式。
-``sample_rate_hz`` 支持 ``250``（默认）、``500`` 或 ``1000`` Hz（需配套支持对应速率的固件）。
+``sample_rate_hz`` 支持 ``250``（默认）、``500`` 或 ``1000`` Hz（需配套支持对应速率的固件）。500 和 1000 Hz 使用板端 USB 或 ESB Dongle，BLE 直连使用 250 Hz。
 这里不提供 ESP32 的 SRB2 开关。
 
 只在停采时配置，并等待实际硬件确认。关闭时需停采并确认关闭 LOFF，失败会报告
@@ -146,20 +146,17 @@ bit 0 对应 CH1；BIAS 和 LOFF 必须是 enabled 的子集。默认 enabled/bi
 新的连接是新的会话，不自动续接前一次采集。
 
 硬件事件使用 :py:meth:`omnibci.Board.read_triggers` 读取；采集中同时消费
-EEG 与事件队列。源时间、回绕、事件关联、32.2.4 时钟就绪条件及完整示例见
+EEG 与事件队列。源时间、回绕、事件关联、设备时钟就绪条件及完整示例见
 :doc:`trigger`，不要用主机接收时间代替设备时间。
 
 验证范围
 --------
 
-本分支固定到 ``omnibci-sdk`` 的 ``master`` 分支提交
-``54fbad405c05bfef813f7acb323e5f0c73153092``。该基线提供 STM32/E73 组件固件信息。
-本次 SDK 升级保持公开 Python API 与包版本 0.2.0 不变；离线测试与 USB 短时采集结果见 :doc:`development`。旧 SDK ``aa9ab512ecf6243646fbbb23e9432e3c79eac1ec`` 下的 STM32 32.2.3 触发测试见 :doc:`trigger`，不能作为当前提交的触发验证证据。
+各版本的实机测试条件及结果见 :doc:`validation`。短时采集不能证明长时稳定性。
+
 ``close()`` 返回不表示 Windows 已完成底层 BLE 资源清理；后续连接仍需等待 SDK
 清理门控。若系统清理持续阻塞，新连接会报告错误，可能需要重启 Python 进程。
-这不提供 Python 会话自动重连，也不代表 BLE ATT ACK 超时根因已经解决。
-配套固件与此 Python 接口尚未完成长时实机稳定性验收。
-软件测试检查帧解析和会话行为；设备连接、掉线恢复、长时采集必须单独记录实测结果。
+断线后需要显式重新连接。掉线恢复和长时采集需单独验证。
 运行 ``examples/acquire_stm32.py --help`` 查看显式采集脚本；默认软件测试不访问硬件。
 
 可调阻抗窗口
