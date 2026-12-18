@@ -1,10 +1,26 @@
 # OmniBCI Python
 
-当前开发分支为 OmniBCI Python 0.3.6，使用含 STM32 停采修复的 omnibci-sdk 0.5.6（`70719fe`）。通过 ESB Dongle 重连后可直接调用 `measure_impedance()`。已发布的 0.3.4 wheel 使用较早的 SDK 提交（`a48540c`），可通过 `omnibci.SDK_REVISION` 区分。
+通过 Rust SDK 连接 ADS1299 采集设备，配置通道、读取 NumPy 数据、测量阻抗及处理 STM32 硬件触发事件。
 
-独立 Rust SDK 的 Python 接口。支持 ESP32 + ADS1299 八导（Legacy/V1 固件 0.26.5 起支持 250 / 500 / 1000 Hz，BLE 自动协商 V5 无损压缩），以及 STM32 + ADS1299 32 导的板端 USB CDC 与 E73 BLE 直连（支持 250 / 500 / 1000 Hz 采样率配置，默认 250 Hz）。STM32 路径使用 Rust SDK 的 STM32 驱动。
+| 设备 | 连接方式 | 采样率 |
+| --- | --- | --- |
+| ESP32 八导（默认） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
+| STM32 32 导 | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
 
-## STM32 32 导 BLE
+## 安装
+
+**Python 3.11+**
+
+从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。将下面的路径替换为下载的 wheel 文件路径。
+
+```sh
+python -m pip install "path/to/package.whl"
+python -c "import omnibci; print(omnibci.__version__, omnibci.SDK_REVISION)"
+```
+
+串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
+
+## STM32 32 导采集
 
 ```python
 from omnibci import Board
@@ -24,31 +40,18 @@ with Board.connect(devices[0], timeout=20) as board:
 32 导阻抗测量使用 `measure_impedance()`。它停止采集，在选中通道开启 31.25 Hz LOFF，采集指定时长（默认 4 秒），然后恢复原配置（LOFF 关闭）；返回后设备保持停止，需要时显式 `start()`。无法确认恢复时保留原异常，并在 note 中说明 LOFF 可能仍在激励，同时关闭 Board。
 
 ```python
+from omnibci import Board
+
 with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
     result = board.measure_impedance(mask=0x0000FFFF)
     print(result.values_kohm[0], "kΩ", hex(result.clipped_mask))
 ```
 
 板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="stm32")`；ESB USB Dongle 可通过 `Board.discover_dongles()` / `Board.discover(transport="esb", device_type="stm32")` 探测接收器版本与采集板，并以 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32")`（Search 模式）或 `esb://COM28`（Bound/Legacy 模式）连接。
-原有 ESP32 调用默认不变。E73 使用独立的 BLE 服务，当前广播名为 `OmniBCI-32CH`，SDK 也兼容旧名称 `OmniBCI32-BLE`；以实际发现结果为准。要求实际 TX/RX 2M、MTU ≥153、E73 SPI 桥接固件，以及支持 AE/BE 完整配置的 STM32 32.0.5 系列固件。32.0.4 和链路自检镜像不适用。
 
-配套开发固件仍有 BLE ATT ACK 超时排查记录，本包的软件测试和 wheel 构建不代表长时实机稳定性验收。配置、数据布局和清理边界见 [32 导指南](docs/stm32.rst)。以下原有八导示例仍适用于 ESP32。
+E73 BLE 使用独立的服务。请选择实际发现的设备，连接前核对[固件与链路要求](docs/stm32.rst)。通过 `board.info.stm32` 和 `board.info.e73` 查看各组件报告的版本与状态。断线后需要重新连接。
 
-历史 USB 8/32 导短时实机采集记录对应旧版 0.2.0 / SDK 0.3.1（提交 `54fbad405c05bfef813f7acb323e5f0c73153092`），验证范围见 [`docs/development.rst`](docs/development.rst)。设备快照通过 `board.info.stm32` / `board.info.e73` 暴露各组件独立报告的版本、Git revision、dirty、状态和协议，同时保留原有 `firmware` / `hardware` / `protocol` 字段。Python 接口不自动重连；运行时可用 `omnibci.SDK_REVISION` 核对实际安装的 SDK 基线。
-
-## 安装
-
-**Python 3.11+**
-
-从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。以下以 Windows x86-64 为例。
-
-```sh
-python -m pip install path/to/omnibci-0.3.4-cp311-abi3-win_amd64.whl
-```
-
-串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
-
-## USB 采集
+## ESP32 八导 USB 采集
 
 ```python
 from omnibci import Board
@@ -68,7 +71,7 @@ with Board.connect("serial://COM5") as board:
 
 `with` 在正常退出和发生异常时均关闭设备。`connect()` 等待 SDK 确认设备就绪；`start()` / `stop()` / `configure()` 等待 SDK 状态或配置确认，失败会抛出异常。不要依赖垃圾回收释放板子。
 
-## BLE 采集
+## ESP32 八导 BLE 采集
 
 ```python
 from omnibci import Board
@@ -90,7 +93,7 @@ with Board.connect(devices[0], timeout=20) as board:
 
 BLE endpoint 中的 key 是平台相关的 SDK 设备标识，请使用发现的结果，不要把 MAC 地址当作 key。
 
-## 配置
+## ESP32 八导配置
 
 ```python
 from dataclasses import replace
@@ -112,6 +115,7 @@ with Board.connect("serial://COM5") as board:
 | `bias_mask` | BIAS 通道选择，必须是已启用通道的子集 |
 | `srb2_mask` | SRB2 通道选择，必须是已启用通道的子集；SRB1 模式下可保留非零选择，实际开关由参考模式控制 |
 | `gains` | 8 个增益，允许 1、2、4、6、8、12、24 |
+| `sample_rate_hz` | 采样率，支持的档位取决于固件，见上方设备表 |
 | `verified` | SDK 返回的硬件配置确认标记，发送配置时忽略此字段 |
 
 ## 数据与读取语义
@@ -126,11 +130,11 @@ with Board.connect("serial://COM5") as board:
 | `valid` | bool，`(N,)`，固件有效标志；不会自动剔除无效行 |
 | `sample_indices` | uint64，`(N,)`，本次采集内的序号时间轴，丢包留下间隔 |
 | `status` | uint8，`(N, S)`，ADS 状态字节 |
-| `source_timestamp_us` | uint32，`(N,)`，STM32 DRDY 设备微秒时间低 32 位 |
-| `source_timestamp_valid` | bool，`(N,)`，源时间是否可用；ESP32 当前全为 false |
+| `source_timestamp_us` | uint32，`(N,)`，设备微秒时间低 32 位，时间含义取决于设备和固件 |
+| `source_timestamp_valid` | bool，`(N,)`，源时间是否可用，不能据此判断是否为 DRDY 时间 |
 | `mode` | uint8，`(N,)`，固件模式编号 |
 | `generation` | 每次成功开始采集后的会话代数 |
-| `sample_rate_hz` | 采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250 / 500 / 1000） |
+| `sample_rate_hz` | 该批次的采样率（Hz） |
 | `sample_time_s` | 由 sample_indices / sample_rate_hz 计算的相对时间 |
 | `received_at` | 主机 `time.monotonic()` 时间轴上的近似 SDK 交付时间；合批时取最后一批，非硬件采样时间 |
 
@@ -154,40 +158,14 @@ except PartialReadError as error:
 
 timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超时预算。每个 Board 的操作串行执行；预算不包括等待其他调用释放 Board 锁的时间。原生硬件等待释放 GIL，其他 Python 线程可以运行。当前接口为同步阻塞接口，异步程序可用 `asyncio.to_thread`；取消 Python task 不会中断已开始的原生调用。停止和关闭会等待同一 Board 上正在进行的 read 完成或超时。
 
-## 文档
+## 文档与开发
 
-中文文档：[`docs/index.rst`](docs/index.rst)。
+- [使用指南](docs/index.rst)与 [API 参考](docs/api.rst)
+- [源码安装](docs/installation.rst)、[构建与测试](docs/development.rst)及[验证记录](docs/validation.rst)
 
-```sh
-uv sync --locked --all-extras
-uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
-```
+## 串口打标
 
-生成入口：`docs/_build/html/index.html`。构建与维护说明见 [`docs/development.rst`](docs/development.rst)。
-
-## 开发
-
-使用本仓库提交的 `uv.lock` 创建独立环境；包支持 CPython 3.11 及以上版本。
-
-```sh
-git clone --branch master --recurse-submodules https://github.com/Omni-Intel/omnibci-python.git
-cd omnibci-python
-uv sync --locked --all-extras
-uv run --no-sync maturin develop
-uv run --no-sync python -m pytest -q
-uv run --no-sync python .github/scripts/check_ruff.py
-cargo test --locked
-cargo fmt --check
-cargo clippy --locked -- -D warnings
-uv run --no-sync maturin build --release --locked --out dist
-uv run --no-sync maturin sdist --out dist
-```
-
-源码构建需要 Rust/Cargo（建议最新 stable），Windows 需要 MSVC C++ Build Tools；Linux 需要 pkg-config、libudev-dev、libdbus-1-dev。
-
-## Serial trigger dispatch
-
-`TriggerController` uses the shared Rust SDK (`trigger` feature):
+使用 `TriggerController` 控制独立的串口触发器。
 
 ```python
 from omnibci import TriggerController
@@ -196,10 +174,7 @@ with TriggerController.connect("COM23", timeout=1.0) as trigger:
     trigger.send(7)  # integer code 0..255; 10000 baud, 8N1
 ```
 
-A successful send confirms host dispatch only, not device reception. Write failures
-close the underlying port. Repeated codes and code zero are valid. Context exit closes
-the port, including when the experiment raises an exception. Device trigger timestamp
-reception is a separate API; this sending interface does not synthesize event times.
+发送成功只表示主机完成写入，设备是否收到事件需单独核对。允许重复发送同一码值或发送 0。写入失败或退出上下文时会关闭串口。
 
 硬件事件读取、设备源时间、双队列示例及验证范围见[触发指南](docs/trigger.rst)。
 
