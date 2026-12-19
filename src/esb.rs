@@ -216,15 +216,9 @@ pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, E
                 None,
             )
         }
-        Mode::Bound | Mode::Legacy => {
-            if board_id.is_some() {
-                return Err(Error::InvalidConfig(
-                    "ESB dongle is bound/legacy and does not support selecting a board ID; connect with esb://PORT"
-                        .into(),
-                ));
-            }
-            Stm32Device::connect("serial", &candidate.key, deadline.finish()?)
-        }
+        Mode::Bound | Mode::Legacy => Err(Error::InvalidConfig(
+            "ESB acquisition requires cooperative selection. Update the dongle and E73, then select a board with esb://PORT?board=<16-hex-id>".into(),
+        )),
     }
 }
 

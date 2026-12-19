@@ -46,7 +46,9 @@ ESB USB Dongle 支持使用 ``Board.discover_dongles()`` 探测接收器固件�
        batch = board.read(250, timeout=5)
        board.stop()
 
-``"bound"`` 或 ``"legacy"`` 模式的 Dongle 使用 ``esb://PORT``（不带 ``?board=...``）。
+ESB 采集统一使用协同选频，需配套升级 E73、Dongle 和 Python 后端。发现接口仍会报告旧设备的
+``"bound"`` 或 ``"legacy"`` 状态。此类设备需要先升级，再从 ``"search"`` 结果选板。
+选频未确认时连接失败，不会退回旧协议。
 
 E73 BLE 直连要求 E73 SPI 桥接固件，实际 TX/RX 均为 2M，MTU 至少 153。链路自检镜像不能
 完成 STM32 配置。STM32 必须支持 32.0.5 系列的 AE/BE 完整配置事务，32.0.4
