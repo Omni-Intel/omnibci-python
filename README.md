@@ -158,6 +158,14 @@ except PartialReadError as error:
 
 timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超时预算。每个 Board 的操作串行执行；预算不包括等待其他调用释放 Board 锁的时间。原生硬件等待释放 GIL，其他 Python 线程可以运行。当前接口为同步阻塞接口，异步程序可用 `asyncio.to_thread`；取消 Python task 不会中断已开始的原生调用。停止和关闭会等待同一 Board 上正在进行的 read 完成或超时。
 
+## 只读设备核验
+
+刷新 ESB 接收器列表时调用 `Board.list_dongles()`。它只枚举系统提供的 USB 描述符，返回候选端口、名称、VID 和 PID。需要版本、工作模式和采集板列表时，再显式运行 `Board.discover_dongles()`。后者以及 `Board.discover(transport="esb", device_type="stm32")` 都会打开接收器并执行主动扫描，请先确认接收器空闲。
+
+`Board.inspect_usb(port, device_type="eeg8", controlled_start=True)` 只适用于刚刚受控启动、入口为空且由本进程独占的板端数据口。打开串口、改变 DTR、等待超时均不能证明这一点。C3 在旧信息行明确声明 `discovery=1` 后继续读取。对 EEG-32 使用 `device_type="eeg32"`，只有已验证 AD/1 未知子命令会被安全拒绝的固件才能再传 `ad1_whitelisted=True`。保留 `esp32` 与 `stm32` 作为设备别名。
+
+`legacy_only` 表示只核对到旧协议。成功返回的 `uid` 保留 32 个十六进制字符，只有 `persistent` 为真时才能用于关联整板。`supports(feature_id)` 区分 `True`、`False` 和 `None`，缺失的能力保持未知。快照不能用于重新取得控制权。使用尚无只读检查接口的固定 SDK 构建时，该方法抛出 `NotImplementedError`，不会尝试写入旧控制命令。
+
 ## 文档与开发
 
 - [使用指南](docs/index.rst)与 [API 参考](docs/api.rst)

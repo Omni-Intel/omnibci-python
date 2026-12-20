@@ -8,7 +8,7 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _native, discovery, impedance
+from . import _native, discovery, impedance, inspection
 from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
@@ -21,6 +21,9 @@ from .models import (
     DeviceInfo,
     DeviceMetadata,
     DongleBoardInfo,
+    DongleCandidate,
+    FeatureInfo,
+    UsbInspection,
     DongleInfo,
     ImpedanceResult,
     ImpedanceScanResult,
@@ -43,6 +46,9 @@ __all__ = [
     "DeviceInfo",
     "DeviceMetadata",
     "DongleBoardInfo",
+    "DongleCandidate",
+    "FeatureInfo",
+    "UsbInspection",
     "DongleInfo",
     "FrontendConfig",
     "ImpedanceResult",
@@ -107,6 +113,8 @@ class Board:
         )
         return cls(native, device_type)
 
+    list_dongles = staticmethod(inspection.list_dongles)
+    inspect_usb = staticmethod(inspection.inspect_usb)
     discover_dongles = staticmethod(discovery.discover_dongles)
     discover = staticmethod(discovery.discover)
 

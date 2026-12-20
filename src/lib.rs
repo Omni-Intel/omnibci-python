@@ -5,6 +5,7 @@ mod device;
 mod discovery;
 mod error;
 mod esb;
+mod inspection;
 mod samples;
 mod trigger;
 
@@ -21,6 +22,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode::decode_triggers_json, m)?)?;
     m.add_class::<trigger::NativeTriggerController>()?;
     m.add_function(wrap_pyfunction!(discovery::serial_ports, m)?)?;
+    m.add_function(wrap_pyfunction!(inspection::inspect_usb_json, m)?)?;
+    m.add_function(wrap_pyfunction!(discovery::list_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_ble_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;

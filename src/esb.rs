@@ -121,11 +121,34 @@ pub(crate) fn parse_esb_address(address: &str) -> Result<(&str, Option<u64>), Er
     Ok((port, Some(id)))
 }
 
+fn eligible(candidate: &Candidate) -> bool {
+    candidate.link == Link::Esb
+        && !candidate.key.is_empty()
+        && candidate
+            .usb
+            .as_ref()
+            .is_some_and(|u| u.is_e73_dongle() && !u.maintenance())
+}
+
+fn receiver_list(candidates: Vec<Candidate>) -> serde_json::Value {
+    serde_json::Value::Array(candidates.into_iter().filter(eligible).map(|candidate|{
+        let usb=candidate.usb.as_ref().expect("eligible receiver has a descriptor");
+        serde_json::json!({"port":candidate.key,"name":candidate.name,"vid":usb.vid,"pid":usb.pid})
+    }).collect())
+}
+
+/// OS descriptors only. Never open the CDC handle or acquire a radio lease here.
+pub(crate) fn list_dongles() -> Result<serde_json::Value, Error> {
+    usb_candidates()
+        .map(receiver_list)
+        .map_err(Error::Transport)
+}
+
 fn find_esb_candidate_in(candidates: Vec<Candidate>, port: &str) -> Result<Candidate, Error> {
     candidates
         .into_iter()
         .find(|candidate| {
-            candidate.link == Link::Esb
+            eligible(candidate)
                 && if cfg!(windows) {
                     candidate.key.eq_ignore_ascii_case(port)
                 } else {
@@ -148,10 +171,7 @@ pub(crate) fn discover_dongles(timeout: Duration) -> Result<serde_json::Value, E
     let deadline = Deadline::start(timeout)?;
     let candidates = deadline.probe(|_| usb_candidates())?;
     let mut dongles = Vec::new();
-    for candidate in candidates
-        .into_iter()
-        .filter(|candidate| candidate.link == Link::Esb)
-    {
+    for candidate in candidates.into_iter().filter(eligible) {
         let (mode, firmware_version) =
             deadline.probe(|cancel| Dongle::open_with_version(&candidate, cancel))?;
         let (mode_name, boards) = match mode {

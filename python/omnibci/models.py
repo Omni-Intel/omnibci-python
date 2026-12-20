@@ -42,6 +42,55 @@ class DongleBoardInfo:
 
 
 @dataclass(frozen=True)
+class FeatureInfo:
+    """One query result. None means unknown, never an inferred negative."""
+
+    id: int
+    supported: bool | None
+    schema: int | None = None
+    link_mask: int | None = None
+    requires_idle: bool | None = None
+    parameters: bytes | None = None
+
+
+@dataclass(frozen=True)
+class UsbInspection:
+    """Observation for one USB verification. Does not grant control."""
+
+    port: str
+    legacy_only: bool
+    vendor_id: int | None = None
+    product_id: int | None = None
+    board_id: int | None = None
+    revision: tuple[int, int, int] | None = None
+    board_source: int | None = None
+    revision_source: int | None = None
+    record_invalid: bool | None = None
+    uid: str | None = None
+    persistent: bool = False
+    generation: int | None = None
+    link: int | None = None
+    boot_id: int | None = None
+    path_id: int | None = None
+    features: tuple[FeatureInfo, ...] = ()
+    unavailable: tuple[tuple[int, int, int], ...] = ()
+
+    def supports(self, feature_id: int) -> bool | None:
+        """Return True, False or None for an unknown or unqueried feature."""
+        return next((item.supported for item in self.features if item.id == feature_id), None)
+
+
+@dataclass(frozen=True)
+class DongleCandidate:
+    """Passive USB descriptor. Mode, firmware and paired boards are unverified."""
+
+    port: str
+    name: str
+    vid: int
+    pid: int
+
+
+@dataclass(frozen=True)
 class DongleInfo:
     """One ESB USB dongle probed via ``discovery::Dongle::open_with_version``."""
 
