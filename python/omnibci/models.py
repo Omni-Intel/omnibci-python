@@ -77,7 +77,9 @@ class UsbInspection:
 
     def supports(self, feature_id: int) -> bool | None:
         """Return True, False or None for an unknown or unqueried feature."""
-        return next((item.supported for item in self.features if item.id == feature_id), None)
+        return next(
+            (item.supported for item in self.features if item.id == feature_id), None
+        )
 
 
 @dataclass(frozen=True)

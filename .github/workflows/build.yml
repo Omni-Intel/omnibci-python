@@ -84,7 +84,11 @@ jobs:
         with:
           maturin-version: v1.15.0
           command: build
-          args: --release --locked --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          # Host build scripts from uv sync may require a newer glibc than manylinux.
+          args: >-
+            --release --locked --out dist
+            ${{ runner.os == 'Linux' && '--target-dir target/manylinux' || '' }}
+            -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
       - name: Fix target ownership after manylinux build

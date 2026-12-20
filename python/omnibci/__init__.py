@@ -8,9 +8,8 @@ from .api import (
     DeviceMetadata,
     DongleBoardInfo,
     DongleCandidate,
-    FeatureInfo,
-    UsbInspection,
     DongleInfo,
+    FeatureInfo,
     FrontendConfig,
     ImpedanceResult,
     ImpedanceScanResult,
@@ -20,6 +19,7 @@ from .api import (
     Stm32Config,
     TriggerEvent,
     TriggerTiming,
+    UsbInspection,
     decode_frames,
     decode_triggers,
 )

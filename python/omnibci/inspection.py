@@ -28,7 +28,11 @@ def _parse(data: str) -> UsbInspection:
     for key in ("generation", "boot_id"):
         value = result.get(key)
         if value is not None:
-            if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", value) or int(value) >= 2**64:
+            if (
+                not isinstance(value, str)
+                or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
+                or int(value) >= 2**64
+            ):
                 raise ValueError(f"invalid {key}")
             result[key] = int(value)
     if result.get("revision") is not None:
@@ -44,7 +48,8 @@ def _parse(data: str) -> UsbInspection:
 
 
 def inspect_usb(
-    port: str, *,
+    port: str,
+    *,
     device_type: Literal["esp32", "eeg8", "stm32", "eeg32"],
     controlled_start: bool,
     ad1_whitelisted: bool = False,
@@ -70,6 +75,8 @@ def inspect_usb(
         if type(value) is not int or not 0 <= value < 65535 or len(ids) >= 128:
             raise ValueError("expected at most 128 valid Feature IDs")
         ids.append(value)
-    return _parse(_native.inspect_usb_json(
-        port, family, True, list(dict.fromkeys(ids)), _timeout(timeout)
-    ))
+    return _parse(
+        _native.inspect_usb_json(
+            port, family, True, list(dict.fromkeys(ids)), _timeout(timeout)
+        )
+    )

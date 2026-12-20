@@ -22,14 +22,14 @@ from .models import (
     DeviceMetadata,
     DongleBoardInfo,
     DongleCandidate,
-    FeatureInfo,
-    UsbInspection,
     DongleInfo,
+    FeatureInfo,
     ImpedanceResult,
     ImpedanceScanResult,
     Snapshot,
     TriggerEvent,
     TriggerTiming,
+    UsbInspection,
 )
 from .samples import (
     PartialReadError,
