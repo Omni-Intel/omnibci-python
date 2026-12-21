@@ -47,7 +47,11 @@ with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
     print(result.values_kohm[0], "kΩ", hex(result.clipped_mask))
 ```
 
-板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="stm32")`；ESB USB Dongle 可通过 `Board.discover_dongles()` / `Board.discover(transport="esb", device_type="stm32")` 探测接收器版本与采集板，并以 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32")`（Search 模式）或 `esb://COM28`（Bound/Legacy 模式）连接。
+板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="stm32")`。
+
+通过 ESB USB Dongle 采集时，先用 `Board.discover_dongles()` 查看接收器和附近的采集板，或用 `Board.discover(transport="esb", device_type="stm32")` 搜索候选。按完整的 E73 ID 选择目标板。已知端口和 ID 时，可直接调用 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32")`，将示例端口和 ID 换成实际值。
+
+`esb://COM28` 只标识接收器。若发现结果显示 `bound` 或 `legacy`，请先配套升级 Dongle 和板载 E73，再从 `search` 结果中选板。双方确认工作信道后才能采集。详见 [STM32 连接说明](docs/stm32.rst)。
 
 E73 BLE 使用独立的服务。请选择实际发现的设备，连接前核对[固件与链路要求](docs/stm32.rst)。通过 `board.info.stm32` 和 `board.info.e73` 查看各组件报告的版本与状态。断线后需要重新连接。
 

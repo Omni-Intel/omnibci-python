@@ -238,7 +238,7 @@ DongleInfo 与 DongleBoardInfo
    .. py:property:: endpoint
       :type: str
 
-      连接字符串 ``esb://{port}``（适用于 ``"bound"`` / ``"legacy"`` 模式）。
+      接收器地址 ``esb://{port}``。采集时请使用所选板子的 ``DongleBoardInfo.endpoint`` 或含板子 ID 的地址。
 
 ComponentFirmware
 -----------------
