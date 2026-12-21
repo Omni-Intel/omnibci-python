@@ -1,22 +1,32 @@
-//! Translate SDK failures to the exception hierarchy exposed by _native.
-use omnibci_sdk::session::Error;
-use pyo3::{create_exception, prelude::*};
+//! All extensions must raise the same exception classes, owned by Python.
+use pyo3::import_exception;
 
-create_exception!(_native, OmniBCIError, pyo3::exceptions::PyException);
-create_exception!(_native, DeviceTimeoutError, OmniBCIError);
-create_exception!(_native, InvalidStateError, OmniBCIError);
-create_exception!(_native, ConfigurationError, OmniBCIError);
-create_exception!(_native, DisconnectedError, OmniBCIError);
-create_exception!(_native, BufferOverflowError, OmniBCIError);
-create_exception!(_native, TransportError, OmniBCIError);
-pub(crate) fn map_error(error: Error) -> PyErr {
-    let message = error.to_string();
-    match error {
-        Error::Timeout => DeviceTimeoutError::new_err(message),
-        Error::InvalidState => InvalidStateError::new_err(message),
-        Error::InvalidConfig(_) => ConfigurationError::new_err(message),
-        Error::Disconnected => DisconnectedError::new_err(message),
-        Error::Overflow => BufferOverflowError::new_err(message),
-        Error::Transport(_) | Error::WorkerPanicked => TransportError::new_err(message),
+import_exception!(omnibci, TransportError);
+
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+pub(crate) use session::*;
+
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+mod session {
+    use super::TransportError;
+    use omnibci_sdk::session::Error;
+    use pyo3::{PyErr, import_exception};
+
+    import_exception!(omnibci, DeviceTimeoutError);
+    import_exception!(omnibci, InvalidStateError);
+    import_exception!(omnibci, ConfigurationError);
+    import_exception!(omnibci, DisconnectedError);
+    import_exception!(omnibci, BufferOverflowError);
+
+    pub(crate) fn map_error(error: Error) -> PyErr {
+        let message = error.to_string();
+        match error {
+            Error::Timeout => DeviceTimeoutError::new_err(message),
+            Error::InvalidState => InvalidStateError::new_err(message),
+            Error::InvalidConfig(_) => ConfigurationError::new_err(message),
+            Error::Disconnected => DisconnectedError::new_err(message),
+            Error::Overflow => BufferOverflowError::new_err(message),
+            Error::Transport(_) | Error::WorkerPanicked => TransportError::new_err(message),
+        }
     }
 }

@@ -1,13 +1,14 @@
 [build-system]
-requires = ["maturin>=1.15,<2"]
-build-backend = "maturin"
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"
 
 [project]
 name = "omnibci"
-version = "0.3.6"
+version = "0.4.0"
 description = "Direct USB and BLE acquisition for OmniBCI boards, powered by the Rust SDK"
 readme = "README.md"
 license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 classifiers = [
@@ -19,6 +20,10 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+eeg8 = ["omnibci-eeg8==0.4.0"]
+eeg32 = ["omnibci-eeg32==0.4.0"]
+trigger = ["omnibci-trigger==0.4.0"]
+all = ["omnibci-eeg8==0.4.0", "omnibci-eeg32==0.4.0", "omnibci-trigger==0.4.0"]
 test = ["pytest>=8", "maturin>=1.15,<2", "ruff==0.16.10"]
 docs = ["Sphinx>=8,<10"]
 
@@ -26,12 +31,18 @@ docs = ["Sphinx>=8,<10"]
 Source = "https://github.com/Omni-Intel/omnibci-python"
 Issues = "https://github.com/Omni-Intel/omnibci-python/issues"
 
-[tool.maturin]
-python-source = "python"
-module-name = "omnibci._native"
-features = ["pyo3/extension-module"]
-include = [{ path = "sdk/**/*.rs", format = "sdist" }, { path = "sdk/Cargo.toml", format = "sdist" }, { path = "sdk/LICENSE", format = "sdist" }, { path = "tests/**/*.py", format = "sdist" }, { path = "examples/*.py", format = "sdist" }]
-exclude = ["**/AGENTS.md", "**/agents.md", "sdk/target/**", "**/*.pdb"]
+[tool.uv.build-backend]
+module-root = "python"
+source-exclude = ["**/*.pyd", "**/*.so", "**/*.pdb", "**/AGENTS.md"]
+
+[tool.uv.workspace]
+members = ["backends/*"]
+
+[tool.uv.sources]
+omnibci = { workspace = true }
+omnibci-eeg8 = { workspace = true }
+omnibci-eeg32 = { workspace = true }
+omnibci-trigger = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

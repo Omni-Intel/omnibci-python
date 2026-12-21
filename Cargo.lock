@@ -539,8 +539,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnibci-eeg32"
+version = "0.4.0"
+dependencies = [
+ "omnibci-python",
+ "pyo3",
+]
+
+[[package]]
+name = "omnibci-eeg8"
+version = "0.4.0"
+dependencies = [
+ "omnibci-python",
+ "pyo3",
+]
+
+[[package]]
 name = "omnibci-python"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "omnibci-sdk",
  "pyo3",
@@ -560,6 +576,14 @@ dependencies = [
  "serialport",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "omnibci-trigger"
+version = "0.4.0"
+dependencies = [
+ "omnibci-python",
+ "pyo3",
 ]
 
 [[package]]

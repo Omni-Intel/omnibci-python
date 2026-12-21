@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.15,<2"]
+build-backend = "maturin"
+
+[project]
+name = "omnibci-trigger"
+version = "0.4.0"
+description = "OmniBCI serial trigger controller backend"
+readme = { text = "Sending event codes with an independent serial trigger controller. Reading EEG-32 hardware events only requires `omnibci[eeg32]`. Install with `python -m pip install 'omnibci[trigger]'` and use the public `omnibci` API.", content-type = "text/markdown" }
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["omnibci==0.4.0"]
+
+[project.urls]
+Source = "https://github.com/Omni-Intel/omnibci-python"
+
+[tool.maturin]
+module-name = "_omnibci_trigger"
+features = ["pyo3/extension-module"]

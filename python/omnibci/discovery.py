@@ -6,7 +6,7 @@ import json
 from typing import Literal
 
 from . import _native
-from .config import _device_type, _timeout
+from .config import DeviceType, DeviceTypeLike, _device_type, _timeout
 from .models import DeviceInfo, DongleBoardInfo, DongleInfo
 
 
@@ -37,28 +37,26 @@ def discover(
     *,
     transport: Literal["serial", "ble", "esb"] = "serial",
     timeout: float = 10.0,
-    device_type: Literal["esp32", "stm32"] = "esp32",
+    device_type: DeviceTypeLike = DeviceType.EEG8,
 ) -> list[DeviceInfo]:
     timeout = _timeout(timeout)
-    _device_type(device_type)
+    device_type = _device_type(device_type)
     if transport == "serial":
         # Enumeration does not open ports; entries are candidates, not verified OmniBCI devices.
         return [
             DeviceInfo(port, port, "serial", port, device_type=device_type)
-            for port in _native.serial_ports()
+            for port in _native.serial_ports(device_type)
         ]
     if transport == "ble":
         return [
             DeviceInfo(transport="ble", device_type=device_type, **item)
-            for item in json.loads(
-                _native.discover_ble_json(timeout)
-                if device_type == "esp32"
-                else _native.discover_ble_json(timeout, device_type)
-            )
+            for item in json.loads(_native.discover_ble_json(timeout, device_type))
         ]
     if transport == "esb":
-        if device_type != "stm32":
-            raise ValueError("transport='esb' requires device_type='stm32'")
+        if device_type != DeviceType.EEG32:
+            raise ValueError(
+                "transport='esb' requires device_type='eeg32' (legacy: 'stm32')"
+            )
         devices: list[DeviceInfo] = []
         for dongle in discover_dongles(timeout=timeout):
             if dongle.mode == "search":
@@ -70,7 +68,7 @@ def discover(
                             transport="esb",
                             address=board.port,
                             rssi_dbm=board.rssi_dbm,
-                            device_type="stm32",
+                            device_type=DeviceType.EEG32,
                         )
                     )
             else:
@@ -81,7 +79,7 @@ def discover(
                         transport="esb",
                         address=dongle.port,
                         rssi_dbm=None,
-                        device_type="stm32",
+                        device_type=DeviceType.EEG32,
                     )
                 )
         return devices

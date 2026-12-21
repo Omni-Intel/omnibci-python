@@ -1,18 +1,12 @@
 //! Validate Python configuration payloads before passing them to the SDK.
-use omnibci_sdk::{protocol::FrontendConfig, session::Error};
+#[cfg(feature = "eeg8")]
+use omnibci_sdk::protocol::FrontendConfig;
+use omnibci_sdk::session::Error;
+#[cfg(feature = "eeg8")]
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyInt};
 use serde::Deserialize;
-use std::time::Duration;
 
-pub(crate) fn duration(seconds: f64) -> PyResult<Duration> {
-    if !seconds.is_finite() || seconds <= 0.0 || seconds > 60.0 {
-        return Err(PyValueError::new_err(
-            "timeout must be finite and within (0, 60] seconds",
-        ));
-    }
-    Ok(Duration::from_secs_f64(seconds))
-}
-
+#[cfg(feature = "eeg8")]
 pub(crate) fn esp32_mask(mask: &Bound<'_, PyAny>) -> PyResult<u8> {
     let invalid = || PyValueError::new_err("mask must be an integer in [0, 255]");
     if !mask.is_exact_instance_of::<PyInt>() {
@@ -41,6 +35,7 @@ pub(crate) fn metadata_json(metadata: omnibci_sdk::transport::DeviceMetadata) ->
     })
 }
 
+#[cfg(feature = "eeg8")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
@@ -54,6 +49,7 @@ struct Config {
     sample_rate_hz: u16,
 }
 
+#[cfg(feature = "eeg8")]
 impl From<Config> for FrontendConfig {
     fn from(c: Config) -> Self {
         Self {
@@ -72,6 +68,7 @@ fn default_sample_rate_hz() -> u16 {
     250
 }
 
+#[cfg(feature = "eeg32")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stm32Config {
@@ -84,6 +81,7 @@ struct Stm32Config {
     gains: [u8; 32],
 }
 
+#[cfg(feature = "eeg32")]
 impl From<Stm32Config> for omnibci_sdk::stm32::Configuration {
     fn from(c: Stm32Config) -> Self {
         Self {
@@ -97,6 +95,7 @@ impl From<Stm32Config> for omnibci_sdk::stm32::Configuration {
     }
 }
 
+#[cfg(feature = "eeg8")]
 pub(crate) fn esp32_config(json: &str) -> Result<(FrontendConfig, usize), Error> {
     let c: Config = serde_json::from_str(json).map_err(|e| Error::InvalidConfig(e.to_string()))?;
     let rate = usize::from(c.sample_rate_hz);
@@ -106,6 +105,7 @@ pub(crate) fn esp32_config(json: &str) -> Result<(FrontendConfig, usize), Error>
     Ok((config, rate))
 }
 
+#[cfg(feature = "eeg32")]
 pub(crate) fn stm32_config(json: &str) -> Result<omnibci_sdk::stm32::Configuration, Error> {
     serde_json::from_str::<Stm32Config>(json)
         .map(Into::into)

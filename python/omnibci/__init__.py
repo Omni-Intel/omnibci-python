@@ -1,11 +1,13 @@
 """Direct OmniBCI acquisition backed by the Rust SDK."""
 
-from . import _native
+from ._native import SDK_REVISION, SDK_VERSION, available_backends, has_backend
+from ._native import __version__ as __version__
 from .api import (
     Board,
     ComponentFirmware,
     DeviceInfo,
     DeviceMetadata,
+    DeviceType,
     DongleBoardInfo,
     DongleInfo,
     FrontendConfig,
@@ -20,19 +22,23 @@ from .api import (
     decode_frames,
     decode_triggers,
 )
+from .errors import (
+    BackendNotInstalledError,
+    BufferOverflowError,
+    ConfigurationError,
+    DeviceTimeoutError,
+    DisconnectedError,
+    InvalidStateError,
+    OmniBCIError,
+    TransportError,
+)
 from .trigger import TriggerController
 
-OmniBCIError = _native.OmniBCIError
-DeviceTimeoutError = _native.DeviceTimeoutError
-InvalidStateError = _native.InvalidStateError
-ConfigurationError = _native.ConfigurationError
-DisconnectedError = _native.DisconnectedError
-BufferOverflowError = _native.BufferOverflowError
-TransportError = _native.TransportError
-__version__ = "0.3.6"
-SDK_VERSION = _native.SDK_VERSION
-SDK_REVISION = _native.SDK_REVISION
 __all__ = [
+    "DeviceType",
+    "available_backends",
+    "has_backend",
+    "BackendNotInstalledError",
     "Board",
     "TriggerEvent",
     "TriggerTiming",

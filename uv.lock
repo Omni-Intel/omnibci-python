@@ -6,6 +6,14 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 
+[manifest]
+members = [
+    "omnibci",
+    "omnibci-eeg32",
+    "omnibci-eeg8",
+    "omnibci-trigger",
+]
+
 [[package]]
 name = "alabaster"
 version = "1.0.0"
@@ -546,7 +554,7 @@ wheels = [
 
 [[package]]
 name = "omnibci"
-version = "0.3.6"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -554,25 +562,78 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+all = [
+    { name = "omnibci-eeg32" },
+    { name = "omnibci-eeg8" },
+    { name = "omnibci-trigger" },
+]
 docs = [
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "sphinx", version = "9.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+eeg32 = [
+    { name = "omnibci-eeg32" },
+]
+eeg8 = [
+    { name = "omnibci-eeg8" },
 ]
 test = [
     { name = "maturin" },
     { name = "pytest" },
     { name = "ruff" },
 ]
+trigger = [
+    { name = "omnibci-trigger" },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "maturin", marker = "extra == 'test'", specifier = ">=1.15,<2" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "omnibci-eeg32", marker = "extra == 'all'", editable = "backends/eeg32" },
+    { name = "omnibci-eeg32", marker = "extra == 'eeg32'", editable = "backends/eeg32" },
+    { name = "omnibci-eeg8", marker = "extra == 'all'", editable = "backends/eeg8" },
+    { name = "omnibci-eeg8", marker = "extra == 'eeg8'", editable = "backends/eeg8" },
+    { name = "omnibci-trigger", marker = "extra == 'all'", editable = "backends/trigger" },
+    { name = "omnibci-trigger", marker = "extra == 'trigger'", editable = "backends/trigger" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'test'", specifier = "==0.16.10" },
     { name = "sphinx", marker = "extra == 'docs'", specifier = ">=8,<10" },
 ]
-provides-extras = ["test", "docs"]
+provides-extras = ["eeg8", "eeg32", "trigger", "all", "test", "docs"]
+
+[[package]]
+name = "omnibci-eeg32"
+version = "0.4.0"
+source = { editable = "backends/eeg32" }
+dependencies = [
+    { name = "omnibci" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omnibci", editable = "." }]
+
+[[package]]
+name = "omnibci-eeg8"
+version = "0.4.0"
+source = { editable = "backends/eeg8" }
+dependencies = [
+    { name = "omnibci" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omnibci", editable = "." }]
+
+[[package]]
+name = "omnibci-trigger"
+version = "0.4.0"
+source = { editable = "backends/trigger" }
+dependencies = [
+    { name = "omnibci" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omnibci", editable = "." }]
 
 [[package]]
 name = "packaging"
@@ -683,23 +744,23 @@ resolution-markers = [
     "python_full_version < '3.12'",
 ]
 dependencies = [
-    { name = "alabaster" },
-    { name = "babel" },
-    { name = "colorama", marker = "sys_platform == 'win32'" },
-    { name = "docutils" },
-    { name = "imagesize" },
-    { name = "jinja2" },
-    { name = "packaging" },
-    { name = "pygments" },
-    { name = "requests" },
-    { name = "roman-numerals" },
-    { name = "snowballstemmer" },
-    { name = "sphinxcontrib-applehelp" },
-    { name = "sphinxcontrib-devhelp" },
-    { name = "sphinxcontrib-htmlhelp" },
-    { name = "sphinxcontrib-jsmath" },
-    { name = "sphinxcontrib-qthelp" },
-    { name = "sphinxcontrib-serializinghtml" },
+    { name = "alabaster", marker = "python_full_version < '3.12'" },
+    { name = "babel", marker = "python_full_version < '3.12'" },
+    { name = "colorama", marker = "python_full_version < '3.12' and sys_platform == 'win32'" },
+    { name = "docutils", marker = "python_full_version < '3.12'" },
+    { name = "imagesize", marker = "python_full_version < '3.12'" },
+    { name = "jinja2", marker = "python_full_version < '3.12'" },
+    { name = "packaging", marker = "python_full_version < '3.12'" },
+    { name = "pygments", marker = "python_full_version < '3.12'" },
+    { name = "requests", marker = "python_full_version < '3.12'" },
+    { name = "roman-numerals", marker = "python_full_version < '3.12'" },
+    { name = "snowballstemmer", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-applehelp", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-devhelp", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-htmlhelp", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-jsmath", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-qthelp", marker = "python_full_version < '3.12'" },
+    { name = "sphinxcontrib-serializinghtml", marker = "python_full_version < '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/50/a8c6ccc36d5eacdfd7913ddccd15a9cee03ecafc5ee2bc40e1f168d85022/sphinx-9.0.4.tar.gz", hash = "sha256:594ef59d042972abbc581d8baa577404abe4e6c3b04ef61bd7fc2acbd51f3fa3", size = 8710502, upload-time = "2025-12-04T07:45:27.343Z" }
 wheels = [
@@ -714,23 +775,23 @@ resolution-markers = [
     "python_full_version >= '3.12'",
 ]
 dependencies = [
-    { name = "alabaster" },
-    { name = "babel" },
-    { name = "colorama", marker = "sys_platform == 'win32'" },
-    { name = "docutils" },
-    { name = "imagesize" },
-    { name = "jinja2" },
-    { name = "packaging" },
-    { name = "pygments" },
-    { name = "requests" },
-    { name = "roman-numerals" },
-    { name = "snowballstemmer" },
-    { name = "sphinxcontrib-applehelp" },
-    { name = "sphinxcontrib-devhelp" },
-    { name = "sphinxcontrib-htmlhelp" },
-    { name = "sphinxcontrib-jsmath" },
-    { name = "sphinxcontrib-qthelp" },
-    { name = "sphinxcontrib-serializinghtml" },
+    { name = "alabaster", marker = "python_full_version >= '3.12'" },
+    { name = "babel", marker = "python_full_version >= '3.12'" },
+    { name = "colorama", marker = "python_full_version >= '3.12' and sys_platform == 'win32'" },
+    { name = "docutils", marker = "python_full_version >= '3.12'" },
+    { name = "imagesize", marker = "python_full_version >= '3.12'" },
+    { name = "jinja2", marker = "python_full_version >= '3.12'" },
+    { name = "packaging", marker = "python_full_version >= '3.12'" },
+    { name = "pygments", marker = "python_full_version >= '3.12'" },
+    { name = "requests", marker = "python_full_version >= '3.12'" },
+    { name = "roman-numerals", marker = "python_full_version >= '3.12'" },
+    { name = "snowballstemmer", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-applehelp", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-devhelp", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-htmlhelp", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-jsmath", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-qthelp", marker = "python_full_version >= '3.12'" },
+    { name = "sphinxcontrib-serializinghtml", marker = "python_full_version >= '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cd/bd/f08eb0f4eed5c83f1ba2a3bd18f7745a2b1525fad70660a1c00224ec468a/sphinx-9.1.0.tar.gz", hash = "sha256:7741722357dd75f8190766926071fed3bdc211c74dd2d7d4df5404da95930ddb", size = 8718324, upload-time = "2025-12-31T15:09:27.646Z" }
 wheels = [

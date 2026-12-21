@@ -1,7 +1,7 @@
 """Send one hardware trigger and read its source timing (STM32 USB or BLE).
 
 Example: python examples/trigger_stm32.py serial://COM18 COM23
-For BLE use the endpoint from Board.discover(device_type="stm32", transport="ble").
+For BLE use the endpoint from Board.discover(device_type="eeg32", transport="ble").
 """
 
 import argparse
@@ -13,7 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("endpoint")
 parser.add_argument("trigger_port")
 args = parser.parse_args()
-with Board.connect(args.endpoint, device_type="stm32", timeout=25) as board:
+with Board.connect(args.endpoint, device_type="eeg32", timeout=25) as board:
     with TriggerController(args.trigger_port) as trigger:
         board.start()
         try:

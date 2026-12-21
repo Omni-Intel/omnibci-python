@@ -107,7 +107,7 @@ def test_discovery_type_is_retained_and_conflicts_rejected(monkeypatch):
         ),
     )
     info = o.Board.discover(transport="ble", device_type="stm32")[0]
-    assert info.device_type == "stm32"
+    assert info.device_type is o.DeviceType.EEG32
 
     class Native:
         @staticmethod
@@ -117,11 +117,12 @@ def test_discovery_type_is_retained_and_conflicts_rejected(monkeypatch):
 
     monkeypatch.setattr(o._native, "NativeDevice", Native)
     o.Board.connect(info)
-    assert calls == [("ble://key", 15.0, "stm32")]
+    o.Board.connect(info, device_type="stm32")
+    assert calls == [("ble://key", 15.0, "eeg32")] * 2
     with pytest.raises(ValueError, match="conflicts"):
         o.Board.connect(info, device_type="esp32")
-    monkeypatch.setattr(o._native, "serial_ports", lambda: ["COM1"])
-    assert o.Board.discover(device_type="stm32")[0].device_type == "stm32"
+    monkeypatch.setattr(o._native, "serial_ports", lambda kind: ["COM1"])
+    assert o.Board.discover(device_type="stm32")[0].device_type is o.DeviceType.EEG32
 
 
 def test_stm32_snapshot_and_config_type():
@@ -285,8 +286,8 @@ def test_connect_accepts_dongle_objects_and_validates_esb(monkeypatch):
     o.Board.connect(board_info, timeout=12)
     o.Board.connect(dongle_info, timeout=8)
     assert seen == [
-        ("esb://COM28?board=A344B3C4FCB2E83F", 12.0, "stm32"),
-        ("esb://COM29", 8.0, "stm32"),
+        ("esb://COM28?board=A344B3C4FCB2E83F", 12.0, "eeg32"),
+        ("esb://COM29", 8.0, "eeg32"),
     ]
     with pytest.raises(ValueError, match="conflicts"):
         o.Board.connect(board_info, device_type="esp32")

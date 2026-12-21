@@ -223,12 +223,12 @@ def test_close_error_propagates_without_original_exception():
 
 
 def test_discovery_mapping(monkeypatch):
-    monkeypatch.setattr(o._native, "serial_ports", lambda: ["COM4"])
+    monkeypatch.setattr(o._native, "serial_ports", lambda kind: ["COM4"])
     assert o.Board.discover()[0].endpoint == "serial://COM4"
     monkeypatch.setattr(
         o._native,
         "discover_ble_json",
-        lambda _: json.dumps(
+        lambda timeout, kind: json.dumps(
             [dict(id="opaque-key", name="OmniBCI", address="address", rssi_dbm=-40)]
         ),
     )

@@ -1,3 +1,7 @@
+import os
+import select
+import sys
+
 import pytest
 from omnibci import TriggerController, _native
 
@@ -65,3 +69,24 @@ def test_trigger_exception_releases_port(monkeypatch):
 def test_trigger_invalid_arguments_do_not_open(port, timeout):
     with pytest.raises(ValueError):
         TriggerController(port, timeout=timeout)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux pseudo-terminal")
+def test_native_trigger_frames_and_close():
+    master, slave = os.openpty()
+    try:
+        with TriggerController(os.ttyname(slave)) as controller:
+            assert controller.is_open
+            for code in (0, 7, 7, 255):
+                controller.send(code)
+                frame = b""
+                while len(frame) < 3:
+                    assert select.select([master], [], [], 1)[0]
+                    part = os.read(master, 3 - len(frame))
+                    assert part
+                    frame += part
+                assert frame == bytes((0xA5, code, code ^ 0xFF))
+        assert not controller.is_open
+    finally:
+        os.close(slave)
+        os.close(master)

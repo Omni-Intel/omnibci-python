@@ -3,7 +3,7 @@ use omnibci_sdk::trigger::TriggerController;
 use pyo3::prelude::*;
 use std::sync::Mutex;
 
-#[pyclass(frozen, module = "omnibci._native")]
+#[pyclass(frozen, module = "_omnibci_trigger")]
 pub(crate) struct NativeTriggerController {
     controller: Mutex<TriggerController>,
 }
@@ -12,7 +12,7 @@ pub(crate) struct NativeTriggerController {
 impl NativeTriggerController {
     #[staticmethod]
     fn connect(py: Python<'_>, port: String, timeout: f64) -> PyResult<Self> {
-        let timeout = crate::config::duration(timeout)?;
+        let timeout = crate::duration(timeout)?;
         let controller = py
             .detach(|| TriggerController::connect(&port, timeout))
             .map_err(|e| crate::error::TransportError::new_err(e.to_string()))?;

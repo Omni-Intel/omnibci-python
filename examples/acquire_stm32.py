@@ -11,10 +11,10 @@ def main():
     parser.add_argument("--transport", choices=("ble", "serial"), default="ble")
     args = parser.parse_args()
     if args.endpoint is None:
-        for device in Board.discover(transport=args.transport, device_type="stm32"):
+        for device in Board.discover(transport=args.transport, device_type="eeg32"):
             print(device.name, device.endpoint, device.rssi_dbm)
         return
-    with Board.connect(args.endpoint, device_type="stm32", timeout=20) as board:
+    with Board.connect(args.endpoint, device_type="eeg32", timeout=20) as board:
         print(board.info)
         print(board.get_config())
         board.start()

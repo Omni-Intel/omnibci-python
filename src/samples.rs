@@ -76,6 +76,7 @@ pub(crate) fn pack_samples<'py>(
     Ok(output)
 }
 
+#[cfg(feature = "eeg32")]
 pub(crate) fn triggers_json(
     generation: u64,
     events: &[omnibci_sdk::protocol::EegTrigger],

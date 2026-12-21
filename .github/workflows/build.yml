@@ -32,12 +32,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, min_python: '3.11' }
-          - { os: windows-11-arm, min_python: '3.11' }
-          - { os: ubuntu-24.04, min_python: '3.11' }
-          - { os: ubuntu-24.04-arm, min_python: '3.11' }
-          - { os: macos-15-intel, min_python: '3.11' }
-          - { os: macos-15, min_python: '3.11' }
+          - { os: windows-latest, previous: 'win_amd64' }
+          - { os: windows-11-arm, previous: 'win_arm64' }
+          - { os: ubuntu-24.04, previous: 'manylinux_2_28_x86_64' }
+          - { os: ubuntu-24.04-arm, previous: 'manylinux_2_28_aarch64' }
+          - { os: macos-15-intel, previous: 'macosx_*_x86_64' }
+          - { os: macos-15, previous: 'macosx_*_arm64' }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.min_python }}
+          python-version: '3.11'
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -66,25 +66,51 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
       - name: Check Rust adapter
         run: |
-          cargo fmt --check
-          cargo test --locked
-          cargo clippy --locked -- -D warnings
+          python .github/scripts/check_features.py
+          cargo fmt --all --check
+          cargo clippy --locked -p omnibci-python --no-default-features -- -D warnings
+          cargo test --workspace --locked
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+      - name: Check individual feature sets
+        shell: bash
+        run: |
+          for kind in eeg8 eeg32 trigger; do
+            cargo test --locked -p omnibci-python --no-default-features --features "$kind"
+            cargo clippy --locked -p "omnibci-$kind" --all-targets -- -D warnings
+          done
       - name: Test underlying SDK
         run: cargo test --manifest-path sdk/Cargo.toml --all-features --locked
       - name: Check pinned SDK revision
         shell: bash
         run: |
           python -c "import pathlib, subprocess; rev = subprocess.check_output(['git', '-C', 'sdk', 'rev-parse', 'HEAD'], text=True).strip(); assert rev in pathlib.Path('src/lib.rs').read_text()"
-      - name: Create locked project environment
+      - name: Build pure Python core
         run: |
-          uv sync --locked --all-extras --no-install-project --python 3.11
-          uv sync --locked --all-extras --python 3.11
-      - name: Build ABI3 wheel
+          uv sync --locked --extra test --extra docs --no-install-workspace --python 3.11
+          uv build --no-sources --package omnibci --wheel --out-dir dist
+      # Each invocation resolves only the selected backend's Cargo features.
+      - name: Build eeg8 ABI3 wheel
         uses: PyO3/maturin-action@v1
         with:
           maturin-version: v1.15.0
           command: build
-          args: --release --locked --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          args: --release --locked --manifest-path backends/eeg8/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          manylinux: '2_28'
+          before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
+      - name: Build eeg32 ABI3 wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: v1.15.0
+          command: build
+          args: --release --locked --manifest-path backends/eeg32/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          manylinux: '2_28'
+          before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
+      - name: Build trigger ABI3 wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: v1.15.0
+          command: build
+          args: --release --locked --manifest-path backends/trigger/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
       - name: Fix target ownership after manylinux build
@@ -98,6 +124,13 @@ jobs:
           uv run --no-sync python tests/check_artifacts.py
           uv run --no-sync python .github/scripts/check_ruff.py
           uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+      - name: Test pip transitions from the released 0.3.6 wheel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.3.6 --repo "$GITHUB_REPOSITORY" --pattern 'omnibci-0.3.6-cp311-abi3-${{ matrix.previous }}.whl' --dir previous
+          uv run --no-sync python tests/check_install.py --previous previous/*.whl
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
@@ -106,15 +139,14 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: .venv-py314
         run: |
-          uv sync --locked --all-extras --no-install-project --python 3.14
-          uv sync --locked --all-extras --python 3.14
+          uv sync --locked --no-install-workspace --extra test --python 3.14
           uv pip install --python .venv-py314 --reinstall --no-deps dist/*.whl
           uv run --no-sync --python 3.14 python -m pytest -q --import-mode=importlib
           uv run --no-sync --python 3.14 python tests/check_artifacts.py
       - uses: actions/upload-artifact@v6
         with:
           name: wheel-${{ matrix.os }}
-          path: dist/*.whl
+          path: dist/omnibci_*.whl
           if-no-files-found: error
           retention-days: 1
   source:
@@ -139,15 +171,24 @@ jobs:
         with:
           shared-key: source
       - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libudev-dev pkg-config
-      - run: |
-          uv sync --locked --all-extras --no-install-project --python 3.11
-          uv sync --locked --all-extras --python 3.11
-      - run: uv run --no-sync maturin sdist --out dist
-      - name: Build and install from sdist without Git checkout
+      - name: Build source distributions and one portable core wheel
+        run: |
+          uv sync --locked --no-install-workspace --extra test --python 3.11
+          uv build --no-sources --package omnibci --out-dir dist
+          for kind in eeg8 eeg32 trigger; do
+            uv run --no-sync maturin sdist --manifest-path "backends/$kind/Cargo.toml" --out dist
+          done
+          uv run --no-sync python tests/check_artifacts.py --source
+      - name: Rebuild all four distributions without a Git checkout
         run: |
           uv pip install --reinstall --no-deps dist/*.tar.gz
           uv run --no-sync python -m pytest -q
-          uv run --no-sync python tests/check_artifacts.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wheel-core
+          path: dist/omnibci-*-py3-none-any.whl
+          if-no-files-found: error
+          retention-days: 1
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [wheels, source]
@@ -169,41 +210,8 @@ jobs:
           pattern: wheel-*
           path: dist
           merge-multiple: true
-      - name: Check release tag, versions, and files
-        shell: bash
-        run: |
-          python - <<'PY'
-          import os
-          import pathlib
-          import re
-          import tomllib
-
-          tag = os.environ["GITHUB_REF_NAME"]
-          if re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag) is None:
-              raise SystemExit(f"Release tag must be vX.X.X: {tag}")
-          version = tag[1:]
-          for name, section in (("pyproject.toml", "project"), ("Cargo.toml", "package")):
-              actual = tomllib.loads(pathlib.Path(name).read_text(encoding="utf-8"))[section]["version"]
-              if actual != version:
-                  raise SystemExit(f"{name} version {actual} does not match {tag}")
-          init = pathlib.Path("python/omnibci/__init__.py").read_text(encoding="utf-8")
-          if f'__version__ = "{version}"' not in init:
-              raise SystemExit(f"Python __version__ does not match {tag}")
-
-          files = sorted(pathlib.Path("dist").iterdir())
-          wheels = [file for file in files if file.suffix == ".whl"]
-          platforms = ("win_amd64", "win_arm64", "manylinux_2_28_x86_64", "manylinux_2_28_aarch64")
-          if len(files) != 6 or len(wheels) != 6:
-              raise SystemExit(f"Expected six wheels, got: {[file.name for file in files]}")
-          for platform in platforms:
-              if sum(platform in file.name for file in wheels) != 1:
-                  raise SystemExit(f"Expected one {platform} wheel")
-          for arch in ("x86_64", "arm64"):
-              if sum("macosx_" in file.name and file.name.endswith(f"_{arch}.whl") for file in wheels) != 1:
-                  raise SystemExit(f"Expected one macOS {arch} wheel")
-          if any(not file.name.startswith(f"omnibci-{version}-cp311-abi3-") for file in wheels):
-              raise SystemExit("Wheel name or ABI does not match the release")
-          PY
+      - name: Check release tag, versions and all 19 wheels
+        run: python tests/check_artifacts.py --release-tag "$GITHUB_REF_NAME"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:

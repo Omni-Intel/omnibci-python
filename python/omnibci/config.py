@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
 
 _MODES = ("both_bias", "eeg", "no_bias", "shorted", "test")
@@ -21,10 +22,23 @@ def _timeout(value: float) -> float:
     return float(value)
 
 
-def _device_type(value: str) -> str:
-    if value not in ("esp32", "stm32"):
-        raise ValueError("device_type must be esp32 or stm32")
-    return value
+class DeviceType(StrEnum):
+    """Acquisition product families. The standalone trigger is not a board."""
+
+    EEG8 = "eeg8"
+    EEG32 = "eeg32"
+
+
+DeviceTypeLike = DeviceType | Literal["eeg8", "eeg32", "esp32", "stm32"]
+
+
+def _device_type(value: str) -> DeviceType:
+    if isinstance(value, str):
+        if value in ("eeg8", "esp32"):
+            return DeviceType.EEG8
+        if value in ("eeg32", "stm32"):
+            return DeviceType.EEG32
+    raise ValueError("device_type must be eeg8 or eeg32 (legacy: esp32 or stm32)")
 
 
 @dataclass(frozen=True)

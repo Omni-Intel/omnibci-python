@@ -4,28 +4,39 @@
 
 | 设备 | 连接方式 | 采样率 |
 | --- | --- | --- |
-| ESP32 八导（默认） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
-| STM32 32 导 | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
+| EEG-8（默认，ESP32） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
+| EEG-32（STM32） | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
 
 ## 安装
 
-**Python 3.11+**
+Python 3.11+。从 0.4.0 起，`omnibci` 安装公共 API 和 NumPy。按设备选择后端。**从 0.3.6 升级并保留全部功能时，选择 `omnibci[all]`。**
 
-从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。将下面的路径替换为下载的 wheel 文件路径。
+| 需要的功能 | 安装目标 |
+| --- | --- |
+| 数据模型、配置校验与 NumPy 工具 | `omnibci` |
+| EEG-8 采集、阻抗与离线解码 | `omnibci[eeg8]` |
+| EEG-32 采集、阻抗、ESB、板载触发事件与离线解码 | `omnibci[eeg32]` |
+| 独立串口触发器 | `omnibci[trigger]` |
+| EEG-32 采集和独立触发器联用 | `omnibci[eeg32,trigger]` |
+| 全部后端 | `omnibci[all]` |
+
+从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载同一版本的通用核心 wheel 和所需的系统、架构对应的后端 wheel，放入 `wheels/`。以下示例安装全部功能，按需替换安装目标。仅当四个包已发布到所用软件源时才可省略 `--find-links` 和本地目录。
 
 ```sh
-python -m pip install "path/to/package.whl"
-python -c "import omnibci; print(omnibci.__version__, omnibci.SDK_REVISION)"
+python -m pip install --upgrade --find-links ./wheels "omnibci[all]==0.4.0"
+python -c "import omnibci as o; print(o.__version__, o.SDK_REVISION, o.available_backends())"
 ```
+
+支持增量补装。用 `omnibci.has_backend("eeg32")` 查询本地后端。新代码使用 `device_type="eeg8"`、`"eeg32"` 或 `DeviceType.EEG8`、`DeviceType.EEG32`。旧参数 `"esp32"` 和 `"stm32"` 仍可传入，发现结果统一返回产品系列。详见[安装和迁移说明](docs/installation.rst)。
 
 串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
 
-## STM32 32 导采集
+## EEG-32 采集
 
 ```python
 from omnibci import Board
 
-devices = Board.discover(transport="ble", device_type="stm32", timeout=10)
+devices = Board.discover(transport="ble", device_type="eeg32", timeout=10)
 if not devices:
     raise RuntimeError("未发现 STM32/E73 BLE 设备")
 # 多台设备时，请按设备标识选择目标；这里以第一台为例。
@@ -42,16 +53,16 @@ with Board.connect(devices[0], timeout=20) as board:
 ```python
 from omnibci import Board
 
-with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
+with Board.connect("serial://COM5", device_type="eeg32", timeout=20) as board:
     result = board.measure_impedance(mask=0x0000FFFF)
     print(result.values_kohm[0], "kΩ", hex(result.clipped_mask))
 ```
 
-板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="stm32")`；ESB USB Dongle 可通过 `Board.discover_dongles()` / `Board.discover(transport="esb", device_type="stm32")` 探测接收器版本与采集板，并以 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32")`（Search 模式）或 `esb://COM28`（Bound/Legacy 模式）连接。
+板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="eeg32")`；ESB USB Dongle 可通过 `Board.discover_dongles()` / `Board.discover(transport="esb", device_type="eeg32")` 探测接收器版本与采集板，并以 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="eeg32")`（Search 模式）或 `esb://COM28`（Bound/Legacy 模式）连接。
 
 E73 BLE 使用独立的服务。请选择实际发现的设备，连接前核对[固件与链路要求](docs/stm32.rst)。通过 `board.info.stm32` 和 `board.info.e73` 查看各组件报告的版本与状态。断线后需要重新连接。
 
-## ESP32 八导 USB 采集
+## EEG-8 USB 采集
 
 ```python
 from omnibci import Board
@@ -71,7 +82,7 @@ with Board.connect("serial://COM5") as board:
 
 `with` 在正常退出和发生异常时均关闭设备。`connect()` 等待 SDK 确认设备就绪；`start()` / `stop()` / `configure()` 等待 SDK 状态或配置确认，失败会抛出异常。不要依赖垃圾回收释放板子。
 
-## ESP32 八导 BLE 采集
+## EEG-8 BLE 采集
 
 ```python
 from omnibci import Board
@@ -154,7 +165,7 @@ except PartialReadError as error:
     # 将 partial 保存/处理
 ```
 
-所有设备异常派生自 `OmniBCIError`：`DeviceTimeoutError`、`InvalidStateError`、`ConfigurationError`、`DisconnectedError`、`BufferOverflowError`、`TransportError`。`PartialReadError` 派生自 `DeviceTimeoutError`。读取中途的设备故障同样携带 `.partial`；Python 参数错误使用 `ValueError` / `TypeError`。
+调用缺失后端会抛出 `BackendNotInstalledError` 并提示安装命令。设备异常均派生自 `OmniBCIError`，包括 `DeviceTimeoutError`、`InvalidStateError`、`ConfigurationError`、`DisconnectedError`、`BufferOverflowError`、`TransportError`。`PartialReadError` 派生自 `DeviceTimeoutError`。读取中途的设备故障同样携带 `.partial`；Python 参数错误使用 `ValueError` / `TypeError`。
 
 timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超时预算。每个 Board 的操作串行执行；预算不包括等待其他调用释放 Board 锁的时间。原生硬件等待释放 GIL，其他 Python 线程可以运行。当前接口为同步阻塞接口，异步程序可用 `asyncio.to_thread`；取消 Python task 不会中断已开始的原生调用。停止和关闭会等待同一 Board 上正在进行的 read 完成或超时。
 
