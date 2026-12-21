@@ -217,7 +217,7 @@ pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, E
             )
         }
         Mode::Bound | Mode::Legacy => Err(Error::InvalidConfig(
-            "ESB acquisition requires cooperative selection. Update the dongle and E73, then select a board with esb://PORT?board=<16-hex-id>".into(),
+            "ESB acquisition requires a search-mode dongle and matching E73. Select a board with esb://PORT?board=<16-hex-id>".into(),
         )),
     }
 }
