@@ -32,7 +32,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "360b95ed1816472c48125ff703db50603c1aface")?;
+    m.add("SDK_REVISION", "0ede14b9559d78280d17f4211cf113f480befd38")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",
