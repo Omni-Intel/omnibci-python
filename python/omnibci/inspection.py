@@ -1,14 +1,22 @@
-"""Passive receiver inventory and explicit, read-only USB inspection."""
+"""Passive receiver inventory and explicit USB, BLE and ESB inspection."""
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Iterable, Literal
+from typing import Iterable, Literal, TypeVar
 
 from . import _native
 from .config import _timeout
-from .models import DongleCandidate, FeatureInfo, UsbInspection
+from .models import (
+    DongleCandidate,
+    FeatureInfo,
+    RadioInspection,
+    TargetInspection,
+    UsbInspection,
+)
+
+_T = TypeVar("_T", bound=TargetInspection)
 
 
 def list_dongles() -> list[DongleCandidate]:
@@ -16,8 +24,40 @@ def list_dongles() -> list[DongleCandidate]:
     return [DongleCandidate(**row) for row in json.loads(_native.list_dongles_json())]
 
 
-def _parse(data: str) -> UsbInspection:
-    result = json.loads(data)
+def _counter(value: str, key: str) -> int:
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
+        or int(value) >= 2**64
+    ):
+        raise ValueError(f"invalid {key}")
+    return int(value)
+
+
+def _features(values: Iterable[int]) -> list[int]:
+    ids: list[int] = []
+    for value in values:
+        if type(value) is not int or not 0 <= value < 65535 or len(ids) >= 128:
+            raise ValueError("expected at most 128 valid Feature IDs")
+        ids.append(value)
+    return list(dict.fromkeys(ids))
+
+
+def _rates(value: object) -> tuple[int, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("invalid effective_rates")
+    rates: list[int] = []
+    for rate in value:
+        if type(rate) is not int or not 0 < rate <= 0xFFFF:
+            raise ValueError("invalid effective_rates")
+        if rates and rate <= rates[-1]:
+            raise ValueError("invalid effective_rates")
+        rates.append(rate)
+    return tuple(rates)
+
+
+def _target(data: dict, cls: type[_T]) -> _T:
+    result = dict(data)
     uid = result.get("uid")
     if uid is not None and (
         not isinstance(uid, str)
@@ -25,26 +65,41 @@ def _parse(data: str) -> UsbInspection:
         or uid.upper() in {"0" * 32, "F" * 32}
     ):
         raise ValueError("invalid Device UID")
+    if type(result.get("persistent", False)) is not bool or (
+        result.get("persistent") and not uid
+    ):
+        raise ValueError("invalid persistence evidence")
+    if uid is not None:
+        result["uid"] = uid.upper()
     for key in ("generation", "boot_id"):
         value = result.get(key)
         if value is not None:
-            if (
-                not isinstance(value, str)
-                or not re.fullmatch(r"[1-9][0-9]{0,19}", value)
-                or int(value) >= 2**64
-            ):
-                raise ValueError(f"invalid {key}")
-            result[key] = int(value)
+            result[key] = _counter(value, key)
     if result.get("revision") is not None:
         result["revision"] = tuple(result["revision"])
     items = []
     for feature in result.get("features", []):
-        if feature.get("parameters") is not None:
-            feature["parameters"] = bytes(feature["parameters"])
-        items.append(FeatureInfo(**feature))
+        if not isinstance(feature, dict):
+            raise ValueError("invalid feature entry")
+        item = dict(feature)
+        if "supported" not in item:
+            raise ValueError("invalid feature supported")
+        for key in ("supported", "available", "enabled"):
+            value = item.get(key)
+            if value is not None and type(value) is not bool:
+                raise ValueError(f"invalid feature {key}")
+        reason = item.get("reason")
+        if reason is not None and (type(reason) is not int or not 0 <= reason <= 255):
+            raise ValueError("invalid feature reason")
+        if item.get("parameters") is not None:
+            item["parameters"] = bytes(item["parameters"])
+        items.append(FeatureInfo(**item))
     result["features"] = tuple(items)
     result["unavailable"] = tuple(tuple(item) for item in result.get("unavailable", []))
-    return UsbInspection(**result)
+    effective_rates = result.get("effective_rates")
+    if effective_rates is not None:
+        result["effective_rates"] = _rates(effective_rates)
+    return cls(**result)
 
 
 def inspect_usb(
@@ -70,13 +125,81 @@ def inspect_usb(
         if family != "stm32":
             raise ValueError("AD/1 whitelist only applies to H563")
         family = "stm32-ad1"
-    ids: list[int] = []
-    for value in features:
-        if type(value) is not int or not 0 <= value < 65535 or len(ids) >= 128:
-            raise ValueError("expected at most 128 valid Feature IDs")
-        ids.append(value)
-    return _parse(
-        _native.inspect_usb_json(
-            port, family, True, list(dict.fromkeys(ids)), _timeout(timeout)
-        )
+    raw = _native.inspect_usb_json(
+        port, family, True, _features(features), _timeout(timeout)
     )
+    info = _target(json.loads(raw), UsbInspection)
+    if info.port != port or info.target != 0:
+        raise ValueError("USB observation does not match the selected board port")
+    return info
+
+
+def _peer(value: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[0-9a-fA-F]{16}", value)
+        or value.upper() in ("0" * 16, "F" * 16)
+    ):
+        raise ValueError("expected a 16-hex E73 radio UID")
+    return value.upper()
+
+
+def inspect_radio(
+    key: str,
+    *,
+    transport: Literal["esb", "ble"],
+    peer: str | None = None,
+    features: Iterable[int] = (2, 0x12, 0x13, 0x22, 0x23, 0x24, 0x30, 0x41, 0x42),
+    timeout: float = 15.0,
+) -> RadioInspection:
+    """Open the selected H563 radio path, inspect it, and release the temporary lease.
+
+    Use a raw BLE key or a receiver port and its selected 16-hex E73 peer.
+    A missing board or incomplete path does not give permission to start or write.
+    """
+    if transport not in ("esb", "ble") or not isinstance(key, str) or not key.strip():
+        raise ValueError("expected a selected BLE key or ESB receiver port")
+    if transport == "esb" and peer is None:
+        raise ValueError("ESB inspection requires the selected E73 peer")
+    expected = None if peer is None else _peer(peer)
+    raw = _native.inspect_radio_json(
+        transport, key, expected, _features(features), _timeout(timeout)
+    )
+    result = json.loads(raw)
+    observed = _peer(result["peer"])
+    if (
+        result["key"] != key
+        or result["transport"] != transport
+        or (expected is not None and observed != expected)
+    ):
+        raise ValueError("radio observation does not match the selected endpoint")
+    generation = _counter(result["generation"], "generation")
+    complete = result["complete"]
+    if type(complete) is not bool:
+        raise ValueError("invalid path completeness")
+    targets = tuple(_target(row, TargetInspection) for row in result["targets"])
+    ids = set()
+    for hop in targets:
+        if (
+            type(hop.target) is not int
+            or not 0 <= hop.target <= 7
+            or hop.target in ids
+            or hop.port != key
+            or hop.generation != generation
+            or hop.legacy_only
+            or hop.complete is not complete
+        ):
+            raise ValueError("mixed or duplicate target observation")
+        ids.add(hop.target)
+        if complete and (
+            not hop.persistent
+            or not hop.boot_id
+            or type(hop.path_id) is not int
+            or not 0 < hop.path_id < 2**32
+            or hop.link != (3 if transport == "esb" else 2)
+        ):
+            raise ValueError("incomplete target on a verified radio path")
+    required = {0, 2, 3} if transport == "esb" else {0, 2}
+    if complete and not required.issubset(ids):
+        raise ValueError("missing required radio target")
+    return RadioInspection(transport, key, observed, generation, complete, targets)

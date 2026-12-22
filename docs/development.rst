@@ -29,6 +29,11 @@
 
    uv run --no-sync python -m pytest -q --import-mode=importlib -m "not hardware"
    uv run --no-sync python -m pytest -q tests/impedance
+   uv run --no-sync python -m pytest -q tests/test_radio_inspection.py
+
+无线核验的离线测试覆盖 E73 候选、缺失的接收器、跨链路 UID 以及旧接口兼容性。实板复测须明确选定空闲的 E73，
+分别记录接收器端口、固件版本和检查前后占用状态。旧握手成功而首个发现请求静默时，应只保留候选。
+若核验中途断连或已收到部分回复，须保留错误，不重发写指令。
 
 更改依赖后用 uv lock 更新锁文件，提交后重新执行 locked 同步。Python 版本可通过
 ``uv sync --locked --all-extras --python 3.12`` 等显式选择，仍使用本仓库自己的环境。

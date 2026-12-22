@@ -6,6 +6,8 @@ mod discovery;
 mod error;
 mod esb;
 mod inspection;
+mod radio_inspection;
+mod rate_pilot;
 mod samples;
 mod trigger;
 
@@ -23,12 +25,14 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<trigger::NativeTriggerController>()?;
     m.add_function(wrap_pyfunction!(discovery::serial_ports, m)?)?;
     m.add_function(wrap_pyfunction!(inspection::inspect_usb_json, m)?)?;
+    m.add_function(wrap_pyfunction!(radio_inspection::inspect_radio_json, m)?)?;
+    m.add_function(wrap_pyfunction!(rate_pilot::set_usb_rate_pilot_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::list_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_ble_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "70719fe17e42dbe3171bb5acb82ff28a0ff34f85")?;
+    m.add("SDK_REVISION", "360b95ed1816472c48125ff703db50603c1aface")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",

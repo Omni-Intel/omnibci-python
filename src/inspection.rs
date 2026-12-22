@@ -42,7 +42,6 @@ fn inspect(
     use crate::error::{DeviceTimeoutError, DisconnectedError, InvalidStateError, TransportError};
     use omnibci_sdk::discovery::{self, Cancellation, Link, UsbFamily, UsbInputBoundary};
     use omnibci_sdk::error::ErrorKind;
-    use omnibci_sdk::protocol::oddp::Support;
     let error = |e: omnibci_sdk::error::Error| match e.kind() {
         ErrorKind::Timeout => DeviceTimeoutError::new_err(e.to_string()),
         ErrorKind::InvalidState => InvalidStateError::new_err(e.to_string()),
@@ -72,9 +71,23 @@ fn inspect(
     let Some(snapshot) = view.snapshot else {
         return Ok(serde_json::json!({"port":port,"legacy_only":true}).to_string());
     };
-    let target = snapshot
-        .board()
-        .ok_or_else(|| TransportError::new_err("no board reply"))?;
+    Ok(target_json(port, &snapshot.archive(), 0, features)?.to_string())
+}
+
+#[cfg(sdk_usb_inspection)]
+pub(crate) fn target_json(
+    port: &str,
+    path: &omnibci_sdk::protocol::oddp::ArchivedPath,
+    id: u8,
+    features: &[u16],
+) -> PyResult<serde_json::Value> {
+    use crate::error::TransportError;
+    use omnibci_sdk::protocol::oddp::{Support, feature};
+    let target = path
+        .evidence
+        .targets
+        .get(&id)
+        .ok_or_else(|| TransportError::new_err("no reply for selected target"))?;
     let board = target.board;
     let mut results = Vec::new();
     for &id in features {
@@ -84,24 +97,38 @@ fn inspect(
             Support::Unknown => None,
         };
         let detail = target.details.get(&id);
+        let status = target.status.get(&id);
         results.push(serde_json::json!({
             "id": id, "supported":support,
             "schema":detail.map(|d| d.schema),
             "link_mask":detail.map(|d| d.link_mask),
             "requires_idle":detail.map(|d| d.idle_required),
             "parameters":detail.map(|d| &d.parameters),
+            "available":status.and_then(|s| s.available),
+            "enabled":status.and_then(|s| s.enabled),
+            "reason":status.map(|s| s.reason),
         }));
     }
+    let effective_rates = if features.contains(&feature::SAMPLE_RATE) {
+        target
+            .details
+            .get(&feature::SAMPLE_RATE)
+            .and_then(|details| target.transport.as_ref()?.effective_rates(details))
+    } else {
+        None
+    };
     Ok(serde_json::json!({
-        "port":port, "legacy_only":false,
+        "port":port, "legacy_only":false, "target":id,
         "vendor_id":board.map(|b| b.vendor), "product_id":board.map(|b| b.product),
         "board_id":board.map(|b| b.board), "board_source":board.map(|b| b.board_source),
         "revision":board.and_then(|b| b.revision), "revision_source":board.map(|b| b.revision_source),
         "record_invalid":board.map(|b| b.record_invalid),
         "uid":target.identity.map(|i| i.uid.to_string()),
         "persistent":target.identity.is_some_and(|i| i.persistent),
-        "generation":snapshot.generation.to_string(), "link":target.path.map(|p|p.link),
+        "generation":path.observed_generation.to_string(), "link":target.path.map(|p|p.link),
         "boot_id":target.path.map(|p|p.boot_id.to_string()), "path_id":target.path.map(|p|p.path_id),
-        "features":results, "unavailable":target.unavailable
-    }).to_string())
+        "features":results, "unavailable":target.unavailable,
+        "complete": path.was_complete,
+        "effective_rates": effective_rates
+    }))
 }

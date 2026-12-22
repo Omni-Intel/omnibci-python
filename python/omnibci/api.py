@@ -8,7 +8,7 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _native, discovery, impedance, inspection
+from . import _native, discovery, impedance, inspection, rate_pilot
 from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
@@ -26,11 +26,14 @@ from .models import (
     FeatureInfo,
     ImpedanceResult,
     ImpedanceScanResult,
+    RadioInspection,
     Snapshot,
+    TargetInspection,
     TriggerEvent,
     TriggerTiming,
     UsbInspection,
 )
+from .rate_pilot import UsbRateReport
 from .samples import (
     PartialReadError,
     SampleBatch,
@@ -48,7 +51,10 @@ __all__ = [
     "DongleBoardInfo",
     "DongleCandidate",
     "FeatureInfo",
+    "RadioInspection",
+    "TargetInspection",
     "UsbInspection",
+    "UsbRateReport",
     "DongleInfo",
     "FrontendConfig",
     "ImpedanceResult",
@@ -115,6 +121,8 @@ class Board:
 
     list_dongles = staticmethod(inspection.list_dongles)
     inspect_usb = staticmethod(inspection.inspect_usb)
+    set_usb_rate_pilot = staticmethod(rate_pilot.set_usb_rate_pilot)
+    inspect_radio = staticmethod(inspection.inspect_radio)
     discover_dongles = staticmethod(discovery.discover_dongles)
     discover = staticmethod(discovery.discover)
 

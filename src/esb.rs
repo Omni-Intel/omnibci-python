@@ -16,23 +16,23 @@ use std::{
 
 // SDK probes poll a cancellation token during their own retries. One timer covers
 // the whole request, even when a scan contains several receivers.
-struct Deadline {
+pub(crate) struct Deadline {
     deadline: Instant,
-    cancel: Cancellation,
+    pub(crate) cancel: Cancellation,
     stop: mpsc::Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Deadline {
-    fn start(timeout: Duration) -> Result<Self, Error> {
+    pub(crate) fn start(timeout: Duration) -> Result<Self, Error> {
         let deadline = Instant::now()
             .checked_add(timeout)
-            .ok_or_else(|| Error::InvalidConfig("ESB timeout overflow".into()))?;
+            .ok_or_else(|| Error::InvalidConfig("radio timeout overflow".into()))?;
         let cancel = Cancellation::default();
         let worker_cancel = cancel.clone();
         let (stop, signal) = mpsc::channel();
         let worker = thread::Builder::new()
-            .name("omnibci-esb-deadline".into())
+            .name("omnibci-radio-deadline".into())
             .spawn(move || {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if signal.recv_timeout(remaining) == Err(mpsc::RecvTimeoutError::Timeout) {
@@ -40,7 +40,7 @@ impl Deadline {
                 }
             })
             .map_err(|error| {
-                Error::Transport(format!("failed to start ESB deadline timer: {error}"))
+                Error::Transport(format!("failed to start radio deadline timer: {error}"))
             })?;
         Ok(Self {
             deadline,
@@ -50,7 +50,7 @@ impl Deadline {
         })
     }
 
-    fn remaining(&self) -> Result<Duration, Error> {
+    pub(crate) fn remaining(&self) -> Result<Duration, Error> {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() || self.cancel.is_cancelled() {
             return Err(Error::Timeout);
@@ -236,15 +236,9 @@ pub(crate) fn connect(address: &str, timeout: Duration) -> Result<Stm32Device, E
                 None,
             )
         }
-        Mode::Bound | Mode::Legacy => {
-            if board_id.is_some() {
-                return Err(Error::InvalidConfig(
-                    "ESB dongle is bound/legacy and does not support selecting a board ID; connect with esb://PORT"
-                        .into(),
-                ));
-            }
-            Stm32Device::connect("serial", &candidate.key, deadline.finish()?)
-        }
+        Mode::Bound | Mode::Legacy => Err(Error::InvalidConfig(
+            "ESB acquisition requires a search-mode dongle and matching E73. Select a board with esb://PORT?board=<16-hex-id>".into(),
+        )),
     }
 }
 

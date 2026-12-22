@@ -26,6 +26,34 @@ Board
       枚举串口候选、扫描 BLE，或探测 ESB Dongle（``transport="esb"``，仅支持 ``device_type="stm32"``）。
       串口枚举不会连接并验证候选设备；timeout 仍会校验，但不用于串口枚举等待。
 
+   .. py:staticmethod:: list_dongles() -> list[DongleCandidate]
+
+      仅读系统 USB 描述符。候选包含串口名、名称、VID 和 PID，不打开端口或搜索采集板。
+
+   .. py:staticmethod:: inspect_usb(port, *, device_type, controlled_start, ad1_whitelisted=False, features=(2, 0x12, 0x13, 0x20, 0x30, 0x34, 0x40), timeout=3.0) -> UsbInspection
+
+      只读核验板端数据口。调用者必须确认刚完成受控启动、无半条指令且可独占端口，才可传入
+      ``controlled_start=True``。八导可用 ``"eeg8"`` 或 ``"esp32"``，三十二导可用 ``"eeg32"`` 或
+      ``"stm32"``。仅在已确认 H563 能安全丢弃未知 AD/1 子命令时传入 ``ad1_whitelisted=True``。
+      仅核对到旧协议时，``legacy_only`` 为真。
+
+   .. py:staticmethod:: set_usb_rate_pilot(port, *, expected_uid, expected_sps, new_sps, controlled_start=False, qualified_pilot=False) -> UsbRateReport
+
+      仅限 H563 USB 台架。先从独立证据确认试点固件、双向 64 B 请求及 38 B 回执、空闲入口与独占访问。
+      只有受控启动且已核实这些条件时才可将两个声明均设为 True。打开串口、切换 DTR、等待静默都不能替代核验。
+      指定 Data CDC、完整 32 位十六进制整板 UID，以及 250、500、1000 中不同的预期和目标 SPS。
+      仅打开指定的唯一本地 USB 端点。SDK 在该连接核对 UID、能力、基准值和配置修订，最多发出一次 SET。
+      链接的 SDK 缺少试点接口时抛出 InvalidStateError。验证失败时不会尝试旧指令或无线链路。
+
+   .. py:staticmethod:: inspect_radio(key, *, transport, peer=None, features=(2, 0x12, 0x13, 0x22, 0x23, 0x24, 0x30, 0x41, 0x42), timeout=15.0) -> RadioInspection
+
+      只核验所选 EEG-32 无线端点。ESB 传 ``transport="esb"``，``key`` 为接收器串口，
+      ``peer`` 为所选采集板的 16 位十六进制 E73 ID。BLE 传 ``transport="ble"``，
+      ``key`` 为 BLE 搜索结果的 ``DeviceInfo.id``，可传 ``peer`` 追加核对。两者都直接传标识，不加 URI 前缀。
+
+      枚举、核验与释放共用超时时间。核验会短暂使用无线连接，结束后释放。已确认旧握手但首个发现请求无应答时，
+      返回只有无线候选的记录。对端不符、断连、回复损坏或收到部分回复后超时均报错。调用不会获取整板写权或启动采集。
+
    .. py:staticmethod:: discover_dongles(*, timeout: float = 10.0) -> list[DongleInfo]
 
       探测已连接的 ESB USB Dongle，返回每个接收器的串口、工作模式（``"search"`` / ``"bound"`` / ``"legacy"``）、可选固件版本以及在 ``"search"`` 模式下扫描到的采集板列表。
@@ -137,6 +165,53 @@ Board
       调用 ``close()``，返回 False，不吞掉上下文中的异常。
       若已有异常且清理也失败，清理错误作为 note 附加到原异常。
 
+只读核验结果
+------------
+
+.. py:class:: DongleCandidate
+
+   被动枚举的接收器，字段为 ``port``、``name``、``vid``、``pid``。模式和附近的板需另行探测。
+
+.. py:class:: TargetInspection
+
+   一次核验中的一个目标。``target`` 标识主控 (00)、E73 (02) 或接收器 (03)。
+   ``vendor_id``、``product_id``、``board_id``、``revision`` 和对应的来源字段来自该目标的应答。
+   缺失字段保留 ``None``。``generation`` 为主机连接代次，``boot_id`` 和 ``path_id`` 为目标报告的启动和路径代次。
+   ``uid`` 以 32 位十六进制字符串保存，``board_uid`` 只返回主控声明的持久 UID。
+
+   .. py:method:: supports(feature_id: int) -> bool | None
+
+      已声明支持返回 ``True``，明确不支持返回 ``False``，未查询或证据不足返回 ``None``。
+      可通过 ``features`` 读取参数与链路限制。两种核验的 ``features`` 入参最多 128 项，编号范围为 0 到 65534。
+
+      每个 ``FeatureInfo`` 的 ``available``、``enabled`` 和 ``reason`` 分别表示核验当时是否可用、
+      是否已启用和原始原因码。未提供的字段为 ``None``。设备支持某项功能时，它仍可能因占用而暂时不可用。
+
+   .. py:attribute:: effective_rates
+
+      查询功能 ``0x0002`` 时，本目标的采样率参数与当前传输声明的交集，单位为 SPS。
+      ``None`` 表示证据不足或没有查询，空元组表示两份声明没有共同采样率。
+      不合并其他目标或历史链路的采样率，此字段也不表示设备当前的设置值。
+
+.. py:class:: UsbInspection
+
+   继承 :py:class:`TargetInspection`，描述板端 USB 主控。旧固件的握手结果不补造板型和能力。
+
+.. py:class:: UsbRateReport
+
+   ``state`` 为 ``not_sent``、``rejected``、``unknown`` 或 ``verified``。
+   前两项分别表示未发 SET 和设备明确拒绝。仅 ``verified`` 携带 ``applied_sps`` 与
+   ``applied_revision``。此时设备已完成硬件读回，SDK 已核对原事务、新值与修订。
+   ``unknown`` 时保留整数 ``pending_txid``，未尝试关闭，禁止根据新连接读出的同值推断成功。
+   其他状态中 ``closed`` 单独表示会话关闭是否已确认。关闭失败时保留 ``close_error``，
+   之前已核验的写入仍然有效。遇到错误或未知结果时不要重试写入。
+
+.. py:class:: RadioInspection
+
+   ``key`` 和 ``peer`` 分别记录端点与 E73 无线标识。``targets`` 为逐跳记录，
+   ``board``、``board_uid``、``supports(feature_id)`` 只取主控信息。仅在两次 ``board_uid`` 均非空且相等时按同板关联。
+   ``complete`` 表示当时的路径证据完整，BLE 要求 00 和 02，ESB 还要求 03。历史记录不能用于恢复控制会话。
+
 DeviceInfo
 ----------
 
@@ -238,7 +313,7 @@ DongleInfo 与 DongleBoardInfo
    .. py:property:: endpoint
       :type: str
 
-      连接字符串 ``esb://{port}``（适用于 ``"bound"`` / ``"legacy"`` 模式）。
+      接收器地址 ``esb://{port}``。采集时请使用所选板子的 ``DongleBoardInfo.endpoint`` 或含板子 ID 的地址。
 
 ComponentFirmware
 -----------------

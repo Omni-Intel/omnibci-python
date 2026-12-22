@@ -33,7 +33,22 @@ def discover_ble_json(timeout: float, device_type: str = "esp32") -> str: ...
 def inspect_usb_json(
     port: str, family: str, controlled_start: bool, features: list[int], timeout: float
 ) -> str: ...
+def set_usb_rate_pilot_json(
+    port: str,
+    expected_uid: str,
+    expected_sps: int,
+    new_sps: int,
+    controlled_start: bool,
+    qualified_pilot: bool,
+) -> str: ...
 def list_dongles_json() -> str: ...
+def inspect_radio_json(
+    transport: str,
+    key: str,
+    peer: str | None,
+    features: list[int],
+    timeout: float,
+) -> str: ...
 def discover_dongles_json(timeout: float) -> str: ...
 def decode_frames(
     data: bytes, gains: tuple[int, ...], device_type: str = "esp32"
