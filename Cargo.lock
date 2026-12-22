@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "omnibci-python"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "omnibci-sdk",
  "pyo3",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "omnibci-sdk"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "btleplug",
  "crossbeam-channel",
