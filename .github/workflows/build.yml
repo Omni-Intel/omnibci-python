@@ -15,11 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       should_run: ${{ steps.decide.outputs.should_run }}
+      sdk_revision: ${{ steps.sdk.outputs.revision }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Read the pinned SDK commit
+        id: sdk
+        shell: bash
+        run: |
+          read -r mode type revision path < <(git ls-tree HEAD -- sdk)
+          [[ "$mode" == 160000 && "$type" == commit && "$path" == sdk ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
@@ -42,8 +50,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULES_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - &checkout_sdk
+        name: Check out the pinned SDK
+        uses: actions/checkout@v6
+        with:
+          repository: Omni-Intel/omnibci-sdk
+          ref: ${{ needs.gate.outputs.sdk_revision }}
+          path: sdk
+          ssh-key: ${{ secrets.SDK_READONLY_DEPLOY_KEY }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -124,9 +139,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULES_READ_TOKEN || github.token }}
           persist-credentials: false
+      - *checkout_sdk
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
