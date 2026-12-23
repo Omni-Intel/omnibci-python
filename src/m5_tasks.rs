@@ -39,9 +39,7 @@ pub(crate) fn inspect_odmx_tcp_json(
     #[cfg(sdk_m5_tasks)]
     py.detach(move || {
         use omnibci_sdk::{
-            discovery::{
-                Cancellation, inspect_odmx_health_tcp_typed, inspect_odmx_tcp_typed,
-            },
+            discovery::{Cancellation, inspect_odmx_health_tcp_typed, inspect_odmx_tcp_typed},
             protocol::oddp::Route,
         };
         let addr: std::net::SocketAddr = format!("{host}:{port}")
@@ -59,12 +57,7 @@ pub(crate) fn inspect_odmx_tcp_json(
             (s, None)
         };
         let archived = snap.archive();
-        let target = crate::inspection::target_json(
-            &addr.to_string(),
-            &archived,
-            0,
-            &features,
-        )?;
+        let target = crate::inspection::target_json(&addr.to_string(), &archived, 0, &features)?;
         let health_json = health.map(|h| {
             serde_json::json!({
                 "known": h.known,
@@ -158,14 +151,12 @@ pub(crate) fn rk3506_record_cycle_json(
         let addr: std::net::SocketAddr = format!("{host}:{port}")
             .parse()
             .map_err(|_| PyValueError::new_err("expected loopback IP:port"))?;
-        let uid = DeviceUid::from_bytes(uid_bytes)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let uid =
+            DeviceUid::from_bytes(uid_bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let cancel = Cancellation::default();
         let deadline = || Instant::now() + timeout;
 
-        let step = |label: &str, e: WireError| {
-            InvalidStateError::new_err(format!("{label}: {e}"))
-        };
+        let step = |label: &str, e: WireError| InvalidStateError::new_err(format!("{label}: {e}"));
 
         // Session 1: start independent recording, subscribe preview, optional marker, unsubscribe.
         let mut p1 = RecorderPilot::inspect(addr, uid, &cancel, timeout)
@@ -177,11 +168,8 @@ pub(crate) fn rk3506_record_cycle_json(
             .map(|p| p.boot_id)
             .ok_or_else(|| InvalidStateError::new_err("missing boot_id"))?;
         let (record_id, preview_report) = {
-            let (mut ctl, dir, preview) = p1
-                .controller()
-                .map_err(|e| step("p1.controller", e))?;
-            ctl.open(15, deadline())
-                .map_err(|e| step("p1.open", e))?;
+            let (mut ctl, dir, preview) = p1.controller().map_err(|e| step("p1.controller", e))?;
+            ctl.open(15, deadline()).map_err(|e| step("p1.open", e))?;
             let task_id = ctl
                 .start_recording(dir, 0x7f, 3, true, deadline())
                 .map_err(|e| step("p1.start_recording", e))?;
@@ -206,9 +194,7 @@ pub(crate) fn rk3506_record_cycle_json(
             let epoch = ctl
                 .start(preview, deadline())
                 .map_err(|e| step("p1.start_preview", e))?;
-            let mut receiver = ctl
-                .receiver(128)
-                .map_err(|e| step("p1.receiver", e))?;
+            let mut receiver = ctl.receiver(128).map_err(|e| step("p1.receiver", e))?;
             let mut markers = Vec::new();
             if let Some(code) = marker_code {
                 let mid = ctl
@@ -235,8 +221,7 @@ pub(crate) fn rk3506_record_cycle_json(
                 let (_, frame) = ctl
                     .next_public_block(&mut receiver, deadline())
                     .map_err(|e| step("p1.next_public_block(data)", e))?;
-                let blk = Block::decode(&frame)
-                    .map_err(|e| step("p1.block_decode(data)", e))?;
+                let blk = Block::decode(&frame).map_err(|e| step("p1.block_decode(data)", e))?;
                 if blk.stream == 1 && blk.kind == 1 {
                     received_spans.push((blk.first, blk.first + u64::from(blk.count)));
                     data_blocks += 1;
@@ -249,8 +234,7 @@ pub(crate) fn rk3506_record_cycle_json(
                 let (_, frame) = ctl
                     .next_public_block(&mut receiver, deadline())
                     .map_err(|e| step("p1.next_public_block(end)", e))?;
-                let blk = Block::decode(&frame)
-                    .map_err(|e| step("p1.block_decode(end)", e))?;
+                let blk = Block::decode(&frame).map_err(|e| step("p1.block_decode(end)", e))?;
                 if blk.stream == 1 && blk.kind == 1 {
                     received_spans.push((blk.first, blk.first + u64::from(blk.count)));
                 }
@@ -296,11 +280,8 @@ pub(crate) fn rk3506_record_cycle_json(
         let mut p2 = RecorderPilot::inspect(addr, uid, &cancel, timeout)
             .map_err(|e| TransportError::new_err(format!("p2.inspect: {e}")))?;
         let stop_report = {
-            let (mut ctl, _, _) = p2
-                .controller()
-                .map_err(|e| step("p2.controller", e))?;
-            ctl.open(15, deadline())
-                .map_err(|e| step("p2.open", e))?;
+            let (mut ctl, _, _) = p2.controller().map_err(|e| step("p2.controller", e))?;
+            ctl.open(15, deadline()).map_err(|e| step("p2.open", e))?;
             ctl.identify_recording(record_id, deadline())
                 .map_err(|e| step("p2.identify_recording", e))?;
             let stop_status = match ctl.stop_recording(record_id, deadline()) {

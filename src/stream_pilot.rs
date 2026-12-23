@@ -38,10 +38,9 @@ pub(crate) fn read_radio_rate_json(
         return Err(PyValueError::new_err("provide a non-empty radio key"));
     }
     let expected_peer = match transport.as_str() {
-        "esb" => Some(parse_peer(
-            peer.as_deref()
-                .ok_or_else(|| PyValueError::new_err("ESB requires an explicit 16-hex peer"))?,
-        )?),
+        "esb" => Some(parse_peer(peer.as_deref().ok_or_else(|| {
+            PyValueError::new_err("ESB requires an explicit 16-hex peer")
+        })?)?),
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
@@ -82,10 +81,9 @@ pub(crate) fn set_radio_rate_pilot_json(
         ));
     }
     let expected_peer = match transport.as_str() {
-        "esb" => Some(parse_peer(
-            peer.as_deref()
-                .ok_or_else(|| PyValueError::new_err("ESB requires an explicit 16-hex peer"))?,
-        )?),
+        "esb" => Some(parse_peer(peer.as_deref().ok_or_else(|| {
+            PyValueError::new_err("ESB requires an explicit 16-hex peer")
+        })?)?),
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
@@ -162,10 +160,9 @@ pub(crate) fn capture_radio_stream_pilot_json(
         ));
     }
     let expected_peer = match transport.as_str() {
-        "esb" => Some(parse_peer(
-            peer.as_deref()
-                .ok_or_else(|| PyValueError::new_err("ESB requires an explicit 16-hex peer"))?,
-        )?),
+        "esb" => Some(parse_peer(peer.as_deref().ok_or_else(|| {
+            PyValueError::new_err("ESB requires an explicit 16-hex peer")
+        })?)?),
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
@@ -387,8 +384,8 @@ mod inner {
                     key,
                     Link::Ble,
                 )?;
-                let mut ch = radio::open_e73_ble_typed(&c, None, &cancel, timeout)
-                    .map_err(transport_err)?;
+                let mut ch =
+                    radio::open_e73_ble_typed(&c, None, &cancel, timeout).map_err(transport_err)?;
                 read_rate_on(&mut ch, transport, key, expected_peer, &cancel, timeout)
             }
             _ => Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
@@ -466,8 +463,8 @@ mod inner {
                     key,
                     Link::Ble,
                 )?;
-                let mut ch = radio::open_e73_ble_typed(&c, None, &cancel, timeout)
-                    .map_err(transport_err)?;
+                let mut ch =
+                    radio::open_e73_ble_typed(&c, None, &cancel, timeout).map_err(transport_err)?;
                 set_rate_on(
                     &mut ch,
                     transport,
@@ -485,7 +482,8 @@ mod inner {
     }
 
     pub(super) fn capture_usb(port: &str, uid: [u8; 16], duration: Duration) -> PyResult<String> {
-        let expected = DeviceUid::from_bytes(uid).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let expected =
+            DeviceUid::from_bytes(uid).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let candidate = choose(
             discovery::usb_candidates_typed().map_err(transport_err)?,
             port,
@@ -601,8 +599,8 @@ mod inner {
                     key,
                     Link::Ble,
                 )?;
-                let mut ch = radio::open_e73_ble_typed(&c, None, &cancel, timeout)
-                    .map_err(transport_err)?;
+                let mut ch =
+                    radio::open_e73_ble_typed(&c, None, &cancel, timeout).map_err(transport_err)?;
                 capture_radio_on(
                     &mut ch,
                     transport,

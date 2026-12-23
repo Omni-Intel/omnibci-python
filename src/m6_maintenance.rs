@@ -54,7 +54,9 @@ pub(crate) fn inspect_odmx_maintenance_json(
     timeout: f64,
 ) -> PyResult<String> {
     if host.trim().is_empty() || port == 0 {
-        return Err(PyValueError::new_err("provide a valid host and non-zero port"));
+        return Err(PyValueError::new_err(
+            "provide a valid host and non-zero port",
+        ));
     }
     let timeout = crate::config::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
@@ -86,7 +88,11 @@ pub(crate) fn inspect_odmx_maintenance_json(
                 timeout,
             )
             .map_err(|e| TransportError::new_err(e.to_string()))?;
-            let _ = (TcpStream::connect_timeout, Discovery::new, oddp::target::BOARD);
+            let _ = (
+                TcpStream::connect_timeout,
+                Discovery::new,
+                oddp::target::BOARD,
+            );
             snap.board_uid()
                 .ok_or_else(|| InvalidStateError::new_err("missing persistent board UID"))?
         };
@@ -154,8 +160,8 @@ pub(crate) fn export_odmx_log_json(
         let addr: std::net::SocketAddr = format!("{host}:{port}")
             .parse()
             .map_err(|_| PyValueError::new_err("expected loopback IP:port"))?;
-        let uid = DeviceUid::from_bytes(uid_bytes)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let uid =
+            DeviceUid::from_bytes(uid_bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let cancel = Cancellation::default();
         let mut pilot = MaintenancePilot::inspect(addr, uid, 1, &cancel, timeout)
             .map_err(|e| TransportError::new_err(e.to_string()))?;
@@ -200,7 +206,16 @@ pub(crate) fn list_odmx_records_json(
     let timeout = crate::config::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
-        let _ = (py, host, port, uid_bytes, job_id, local_authorized, confidential_channel, timeout);
+        let _ = (
+            py,
+            host,
+            port,
+            uid_bytes,
+            job_id,
+            local_authorized,
+            confidential_channel,
+            timeout,
+        );
         Err(InvalidStateError::new_err(
             "the linked SDK lacks ODMP M6 maintenance APIs",
         ))
@@ -219,8 +234,8 @@ pub(crate) fn list_odmx_records_json(
         let addr: std::net::SocketAddr = format!("{host}:{port}")
             .parse()
             .map_err(|_| PyValueError::new_err("expected loopback IP:port"))?;
-        let uid = DeviceUid::from_bytes(uid_bytes)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let uid =
+            DeviceUid::from_bytes(uid_bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let cancel = Cancellation::default();
         let mut pilot = MaintenancePilot::inspect(addr, uid, 1, &cancel, timeout)
             .map_err(|e| TransportError::new_err(e.to_string()))?;
@@ -251,8 +266,7 @@ pub(crate) fn list_odmx_records_json(
                 })
             })
             .collect();
-        serde_json::to_string(&json_entries)
-            .map_err(|e| InvalidStateError::new_err(e.to_string()))
+        serde_json::to_string(&json_entries).map_err(|e| InvalidStateError::new_err(e.to_string()))
     })
 }
 
@@ -275,7 +289,17 @@ pub(crate) fn export_odmx_record_json(
     let timeout = crate::config::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
-        let _ = (py, host, port, uid_bytes, rec_id, job_id, local_authorized, confidential_channel, timeout);
+        let _ = (
+            py,
+            host,
+            port,
+            uid_bytes,
+            rec_id,
+            job_id,
+            local_authorized,
+            confidential_channel,
+            timeout,
+        );
         Err(InvalidStateError::new_err(
             "the linked SDK lacks ODMP M6 maintenance APIs",
         ))
@@ -294,8 +318,8 @@ pub(crate) fn export_odmx_record_json(
         let addr: std::net::SocketAddr = format!("{host}:{port}")
             .parse()
             .map_err(|_| PyValueError::new_err("expected loopback IP:port"))?;
-        let uid = DeviceUid::from_bytes(uid_bytes)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let uid =
+            DeviceUid::from_bytes(uid_bytes).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let cancel = Cancellation::default();
         let mut pilot = MaintenancePilot::inspect(addr, uid, 1, &cancel, timeout)
             .map_err(|e| TransportError::new_err(e.to_string()))?;
@@ -411,7 +435,13 @@ pub(crate) fn evaluate_odmp_boot_report_json(
             board_uid: if target == 3 { None } else { Some(uid) },
         };
         let verdict = reconnect
-            .evaluate(&m, target, if target == 3 { None } else { Some(uid) }, &info, &boot_report_96)
+            .evaluate(
+                &m,
+                target,
+                if target == 3 { None } else { Some(uid) },
+                &info,
+                &boot_report_96,
+            )
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&verdict).map_err(|e| InvalidStateError::new_err(e.to_string()))
     }

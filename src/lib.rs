@@ -31,7 +31,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(radio_inspection::inspect_radio_json, m)?)?;
     m.add_function(wrap_pyfunction!(rate_pilot::set_usb_rate_pilot_json, m)?)?;
     m.add_function(wrap_pyfunction!(stream_pilot::read_radio_rate_json, m)?)?;
-    m.add_function(wrap_pyfunction!(stream_pilot::set_radio_rate_pilot_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::set_radio_rate_pilot_json,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(
         stream_pilot::capture_usb_stream_pilot_json,
         m
@@ -43,22 +46,13 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(m5_tasks::inspect_odmx_tcp_json, m)?)?;
     m.add_function(wrap_pyfunction!(m5_tasks::rk3506_record_cycle_json, m)?)?;
     m.add_function(wrap_pyfunction!(m5_tasks::decode_band_imu_status_json, m)?)?;
-    m.add_function(wrap_pyfunction!(
-        m5_tasks::decode_band_imu_packets_json,
-        m
-    )?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::decode_band_imu_packets_json, m)?)?;
     m.add_function(wrap_pyfunction!(
         m6_maintenance::inspect_odmx_maintenance_json,
         m
     )?)?;
-    m.add_function(wrap_pyfunction!(
-        m6_maintenance::export_odmx_log_json,
-        m
-    )?)?;
-    m.add_function(wrap_pyfunction!(
-        m6_maintenance::list_odmx_records_json,
-        m
-    )?)?;
+    m.add_function(wrap_pyfunction!(m6_maintenance::export_odmx_log_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m6_maintenance::list_odmx_records_json, m)?)?;
     m.add_function(wrap_pyfunction!(
         m6_maintenance::export_odmx_record_json,
         m
@@ -76,7 +70,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "7b25876a2e11ba11448c86572b859c846663219d")?;
+    m.add("SDK_REVISION", "fdf7aa2f767b57af6754d8180e76adf905e47d3c")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",
