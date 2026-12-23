@@ -7,6 +7,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(sdk_usb_rate_pilot)");
     println!("cargo:rustc-check-cfg=cfg(sdk_radio_pilots)");
     println!("cargo:rustc-check-cfg=cfg(sdk_m5_tasks)");
+    println!("cargo:rustc-check-cfg=cfg(sdk_m6_maintenance)");
     let radio = "sdk/src/discovery/radio.rs";
     println!("cargo:rerun-if-changed={radio}");
     let text = std::fs::read_to_string(file).expect("SDK manifest");
@@ -25,6 +26,7 @@ fn main() {
                 ("usb-rate-pilot", "1") => println!("cargo:rustc-cfg=sdk_usb_rate_pilot"),
                 ("radio-pilots", "1") => println!("cargo:rustc-cfg=sdk_radio_pilots"),
                 ("m5-tasks", "1") => println!("cargo:rustc-cfg=sdk_m5_tasks"),
+                ("m6-maintenance", "1") => println!("cargo:rustc-cfg=sdk_m6_maintenance"),
                 _ => {}
             }
         }

@@ -144,6 +144,7 @@ pub(crate) fn capture_usb_stream_pilot_json(
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn capture_radio_stream_pilot_json(
     py: Python<'_>,
     transport: String,

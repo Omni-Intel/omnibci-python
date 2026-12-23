@@ -8,13 +8,38 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _native, discovery, impedance, inspection, rate_pilot, stream_pilot, tasks
+from . import (
+    _native,
+    discovery,
+    impedance,
+    inspection,
+    maintenance,
+    rate_pilot,
+    stream_pilot,
+    tasks,
+)
 from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
     Stm32Config,
     _device_type,
     _timeout,
+)
+from .maintenance import (
+    MaintenanceExportedRecord,
+    MaintenanceHealth,
+    MaintenanceInfo,
+    MaintenanceInspection,
+    MaintenanceLogReport,
+    MaintenanceProfile,
+    MaintenanceRecordEntry,
+    ManifestCheckResult,
+    check_odmp_manifest_file,
+    evaluate_odmp_boot_report,
+    export_odmx_log,
+    export_odmx_record,
+    inspect_odmx_maintenance,
+    list_odmx_records,
 )
 from .models import (
     CapabilityAssessments,
@@ -77,6 +102,20 @@ __all__ = [
     "EligibilityInfo",
     "FeatureInfo",
     "HealthInfo",
+    "MaintenanceExportedRecord",
+    "MaintenanceHealth",
+    "MaintenanceInfo",
+    "MaintenanceInspection",
+    "MaintenanceLogReport",
+    "MaintenanceProfile",
+    "MaintenanceRecordEntry",
+    "ManifestCheckResult",
+    "check_odmp_manifest_file",
+    "evaluate_odmp_boot_report",
+    "export_odmx_log",
+    "export_odmx_record",
+    "inspect_odmx_maintenance",
+    "list_odmx_records",
     "RadioInspection",
     "RadioRateReading",
     "RadioRateReport",
@@ -167,6 +206,10 @@ class Board:
     capture_radio_stream_pilot = staticmethod(stream_pilot.capture_radio_stream_pilot)
     inspect_odmx_tcp = staticmethod(tasks.inspect_odmx_tcp)
     rk3506_record_cycle = staticmethod(tasks.rk3506_record_cycle)
+    inspect_odmx_maintenance = staticmethod(maintenance.inspect_odmx_maintenance)
+    export_odmx_log = staticmethod(maintenance.export_odmx_log)
+    list_odmx_records = staticmethod(maintenance.list_odmx_records)
+    export_odmx_record = staticmethod(maintenance.export_odmx_record)
     discover_dongles = staticmethod(discovery.discover_dongles)
     discover = staticmethod(discovery.discover)
 

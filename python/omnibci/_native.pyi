@@ -95,6 +95,55 @@ def decode_band_imu_packets_json(
     gyro_range_dps: int,
     packets: list[bytes],
 ) -> str: ...
+def inspect_odmx_maintenance_json(
+    host: str,
+    port: int,
+    target: int,
+    timeout: float,
+) -> str: ...
+def export_odmx_log_json(
+    host: str,
+    port: int,
+    expected_uid: str,
+    job_id_hex: str | None,
+    max_bytes: int,
+    local_authorized: bool,
+    timeout: float,
+) -> str: ...
+def list_odmx_records_json(
+    host: str,
+    port: int,
+    expected_uid: str,
+    job_id_hex: str | None,
+    local_authorized: bool,
+    confidential_channel: bool,
+    timeout: float,
+) -> str: ...
+def export_odmx_record_json(
+    host: str,
+    port: int,
+    expected_uid: str,
+    record_id_hex: str,
+    job_id_hex: str | None,
+    local_authorized: bool,
+    confidential_channel: bool,
+    timeout: float,
+) -> tuple[str, bytes]: ...
+def check_odmp_manifest_file_json(
+    manifest_192: bytes,
+    image_bytes: bytes,
+) -> str: ...
+def evaluate_odmp_boot_report_json(
+    manifest_192: bytes,
+    target: int,
+    original_uid: str,
+    previous_boot: int,
+    job_id_hex: str,
+    expected_slot: int,
+    through_bridge: bool,
+    info_40: bytes,
+    boot_report_96: bytes,
+) -> str: ...
 def list_dongles_json() -> str: ...
 def inspect_radio_json(
     transport: str,
