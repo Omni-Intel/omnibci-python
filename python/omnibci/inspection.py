@@ -9,7 +9,9 @@ from typing import Iterable, Literal, TypeVar
 from . import _native
 from .config import _timeout
 from .models import (
+    CapabilityAssessments,
     DongleCandidate,
+    EligibilityInfo,
     FeatureInfo,
     RadioInspection,
     TargetInspection,
@@ -99,7 +101,57 @@ def _target(data: dict, cls: type[_T]) -> _T:
     effective_rates = result.get("effective_rates")
     if effective_rates is not None:
         result["effective_rates"] = _rates(effective_rates)
+    raw_assessments = result.get("assessments")
+    if raw_assessments is not None:
+        if not isinstance(raw_assessments, dict):
+            raise ValueError("invalid assessments")
+        result["assessments"] = _assessments(raw_assessments)
     return cls(**result)
+
+
+_SUPPORT_STATES = ("supported", "unsupported", "unknown")
+_ASSESSMENT_KEYS = (
+    "bulk_config",
+    "usb_impedance_scan",
+    "usb_impedance_continuous",
+    "native_impedance_scan",
+    "native_impedance_continuous",
+    "live_loff",
+    "trigger_events",
+    "imu",
+    "sd_recording",
+    "device_recording",
+    "stream_subscription",
+)
+
+
+def _eligibility(data: object) -> EligibilityInfo:
+    if not isinstance(data, dict):
+        raise ValueError("invalid eligibility entry")
+    board = data.get("board")
+    path = data.get("path")
+    codec = data.get("codec")
+    available = data.get("available")
+    ready = data.get("ready")
+    if (
+        board not in _SUPPORT_STATES
+        or path not in _SUPPORT_STATES
+        or type(codec) is not bool
+        or (available is not None and type(available) is not bool)
+        or type(ready) is not bool
+    ):
+        raise ValueError("invalid eligibility fields")
+    return EligibilityInfo(
+        board=board, path=path, codec=codec, available=available, ready=ready
+    )
+
+
+def _assessments(data: dict) -> CapabilityAssessments:
+    if set(data.keys()) != set(_ASSESSMENT_KEYS):
+        raise ValueError("invalid assessment keys")
+    return CapabilityAssessments(
+        **{key: _eligibility(data[key]) for key in _ASSESSMENT_KEYS}
+    )
 
 
 def inspect_usb(

@@ -117,6 +117,40 @@ pub(crate) fn target_json(
     } else {
         None
     };
+    let assessments = if id == 0 {
+        #[cfg(sdk_m5_tasks)]
+        {
+            let e = |v: omnibci_sdk::protocol::oddp::Eligibility| {
+                serde_json::json!({
+                    "board": format!("{:?}", v.board).to_ascii_lowercase(),
+                    "path": format!("{:?}", v.path()).to_ascii_lowercase(),
+                    "codec": v.codec,
+                    "available": v.available,
+                    "ready": v.ready(),
+                })
+            };
+            let s = &path.evidence;
+            Some(serde_json::json!({
+                "bulk_config": e(s.assess_bulk_config(true, false)),
+                "usb_impedance_scan": e(s.assess_usb_impedance(false, false, false)),
+                "usb_impedance_continuous": e(s.assess_usb_impedance(true, false, false)),
+                "native_impedance_scan": e(s.assess_native_impedance(false, false, false, false, false)),
+                "native_impedance_continuous": e(s.assess_native_impedance(true, false, false, false, false)),
+                "live_loff": e(s.assess_live_loff(false)),
+                "trigger_events": e(s.assess_trigger_events(true, false)),
+                "imu": e(s.assess_imu(true, false)),
+                "sd_recording": e(s.assess_sd_recording(true, false)),
+                "device_recording": e(s.assess_device_recording(false, true, false)),
+                "stream_subscription": e(s.assess_device_recording(true, true, false)),
+            }))
+        }
+        #[cfg(not(sdk_m5_tasks))]
+        {
+            None::<serde_json::Value>
+        }
+    } else {
+        None
+    };
     Ok(serde_json::json!({
         "port":port, "legacy_only":false, "target":id,
         "vendor_id":board.map(|b| b.vendor), "product_id":board.map(|b| b.product),
@@ -129,6 +163,7 @@ pub(crate) fn target_json(
         "boot_id":target.path.map(|p|p.boot_id.to_string()), "path_id":target.path.map(|p|p.path_id),
         "features":results, "unavailable":target.unavailable,
         "complete": path.was_complete,
-        "effective_rates": effective_rates
+        "effective_rates": effective_rates,
+        "assessments": assessments,
     }))
 }

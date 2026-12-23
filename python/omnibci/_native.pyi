@@ -41,6 +41,60 @@ def set_usb_rate_pilot_json(
     controlled_start: bool,
     qualified_pilot: bool,
 ) -> str: ...
+def read_radio_rate_json(
+    transport: str,
+    key: str,
+    peer: str | None,
+    timeout: float,
+) -> str: ...
+def set_radio_rate_pilot_json(
+    transport: str,
+    key: str,
+    expected_uid: str,
+    expected_sps: int,
+    new_sps: int,
+    peer: str | None,
+    qualified_pilot: bool,
+    timeout: float,
+) -> str: ...
+def capture_usb_stream_pilot_json(
+    port: str,
+    expected_uid: str,
+    duration_s: float,
+    controlled_start: bool,
+    qualified_pilot: bool,
+) -> str: ...
+def capture_radio_stream_pilot_json(
+    transport: str,
+    key: str,
+    expected_uid: str,
+    duration_s: float,
+    peer: str | None,
+    qualified_pilot: bool,
+    timeout: float,
+) -> str: ...
+def inspect_odmx_tcp_json(
+    host: str,
+    port: int,
+    features: list[int],
+    include_health: bool,
+    timeout: float,
+) -> str: ...
+def rk3506_record_cycle_json(
+    host: str,
+    port: int,
+    expected_uid: str,
+    marker_code: int | None,
+    preview_blocks: int,
+    timeout: float,
+) -> str: ...
+def decode_band_imu_status_json(command: int, raw: bytes) -> str: ...
+def decode_band_imu_packets_json(
+    generation: int,
+    accel_range_g: int,
+    gyro_range_dps: int,
+    packets: list[bytes],
+) -> str: ...
 def list_dongles_json() -> str: ...
 def inspect_radio_json(
     transport: str,

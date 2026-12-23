@@ -6,9 +6,11 @@ mod discovery;
 mod error;
 mod esb;
 mod inspection;
+mod m5_tasks;
 mod radio_inspection;
 mod rate_pilot;
 mod samples;
+mod stream_pilot;
 mod trigger;
 
 use device::NativeDevice;
@@ -27,12 +29,29 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(inspection::inspect_usb_json, m)?)?;
     m.add_function(wrap_pyfunction!(radio_inspection::inspect_radio_json, m)?)?;
     m.add_function(wrap_pyfunction!(rate_pilot::set_usb_rate_pilot_json, m)?)?;
+    m.add_function(wrap_pyfunction!(stream_pilot::read_radio_rate_json, m)?)?;
+    m.add_function(wrap_pyfunction!(stream_pilot::set_radio_rate_pilot_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::capture_usb_stream_pilot_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::capture_radio_stream_pilot_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::inspect_odmx_tcp_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::rk3506_record_cycle_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::decode_band_imu_status_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        m5_tasks::decode_band_imu_packets_json,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(discovery::list_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_ble_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "f4c517cc3eb02e39d9652883ffaf5deb2a4e05ee")?;
+    m.add("SDK_REVISION", "d00cbbc6715e6c45337d981047f768a1ddba2414")?;
     m.add("OmniBCIError", m.py().get_type::<OmniBCIError>())?;
     m.add(
         "DeviceTimeoutError",

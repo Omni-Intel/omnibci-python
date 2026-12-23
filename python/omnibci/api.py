@@ -8,7 +8,7 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _native, discovery, impedance, inspection, rate_pilot
+from . import _native, discovery, impedance, inspection, rate_pilot, stream_pilot, tasks
 from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
@@ -17,12 +17,14 @@ from .config import (
     _timeout,
 )
 from .models import (
+    CapabilityAssessments,
     ComponentFirmware,
     DeviceInfo,
     DeviceMetadata,
     DongleBoardInfo,
     DongleCandidate,
     DongleInfo,
+    EligibilityInfo,
     FeatureInfo,
     ImpedanceResult,
     ImpedanceScanResult,
@@ -42,19 +44,53 @@ from .samples import (
     decode_frames,
     decode_triggers,
 )
+from .stream_pilot import (
+    RadioRateReading,
+    RadioRateReport,
+    RadioStreamPilotReport,
+    StreamCounterReport,
+    UsbStreamPilotReport,
+)
+from .tasks import (
+    BandImuSample,
+    BandImuStatus,
+    HealthInfo,
+    RecorderCycleReport,
+    RecorderMarkerInfo,
+    RecorderPreviewReport,
+    RecorderStopReport,
+    TcpInspection,
+    decode_band_imu_packets,
+    decode_band_imu_status,
+)
 
 __all__ = [
+    "BandImuSample",
+    "BandImuStatus",
     "Board",
+    "CapabilityAssessments",
     "ComponentFirmware",
     "DeviceInfo",
     "DeviceMetadata",
     "DongleBoardInfo",
     "DongleCandidate",
+    "EligibilityInfo",
     "FeatureInfo",
+    "HealthInfo",
     "RadioInspection",
+    "RadioRateReading",
+    "RadioRateReport",
+    "RadioStreamPilotReport",
+    "RecorderCycleReport",
+    "RecorderMarkerInfo",
+    "RecorderPreviewReport",
+    "RecorderStopReport",
+    "StreamCounterReport",
     "TargetInspection",
+    "TcpInspection",
     "UsbInspection",
     "UsbRateReport",
+    "UsbStreamPilotReport",
     "DongleInfo",
     "FrontendConfig",
     "ImpedanceResult",
@@ -65,6 +101,8 @@ __all__ = [
     "Stm32Config",
     "TriggerEvent",
     "TriggerTiming",
+    "decode_band_imu_packets",
+    "decode_band_imu_status",
     "decode_frames",
     "decode_triggers",
 ]
@@ -123,6 +161,12 @@ class Board:
     inspect_usb = staticmethod(inspection.inspect_usb)
     set_usb_rate_pilot = staticmethod(rate_pilot.set_usb_rate_pilot)
     inspect_radio = staticmethod(inspection.inspect_radio)
+    read_radio_rate = staticmethod(stream_pilot.read_radio_rate)
+    set_radio_rate_pilot = staticmethod(stream_pilot.set_radio_rate_pilot)
+    capture_usb_stream_pilot = staticmethod(stream_pilot.capture_usb_stream_pilot)
+    capture_radio_stream_pilot = staticmethod(stream_pilot.capture_radio_stream_pilot)
+    inspect_odmx_tcp = staticmethod(tasks.inspect_odmx_tcp)
+    rk3506_record_cycle = staticmethod(tasks.rk3506_record_cycle)
     discover_dongles = staticmethod(discovery.discover_dongles)
     discover = staticmethod(discovery.discover)
 

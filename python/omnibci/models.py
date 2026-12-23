@@ -57,6 +57,34 @@ class FeatureInfo:
 
 
 @dataclass(frozen=True)
+class EligibilityInfo:
+    """Three-state path-aware eligibility result."""
+
+    board: Literal["supported", "unsupported", "unknown"]
+    path: Literal["supported", "unsupported", "unknown"]
+    codec: bool
+    available: bool | None
+    ready: bool
+
+
+@dataclass(frozen=True)
+class CapabilityAssessments:
+    """Grouped M5 path-aware capability assessments for the inspected board."""
+
+    bulk_config: EligibilityInfo
+    usb_impedance_scan: EligibilityInfo
+    usb_impedance_continuous: EligibilityInfo
+    native_impedance_scan: EligibilityInfo
+    native_impedance_continuous: EligibilityInfo
+    live_loff: EligibilityInfo
+    trigger_events: EligibilityInfo
+    imu: EligibilityInfo
+    sd_recording: EligibilityInfo
+    device_recording: EligibilityInfo
+    stream_subscription: EligibilityInfo
+
+
+@dataclass(frozen=True)
 class TargetInspection:
     """Offline evidence for a single target. The port is the selected endpoint key."""
 
@@ -80,6 +108,7 @@ class TargetInspection:
     target: int = 0
     complete: bool = False
     effective_rates: tuple[int, ...] | None = None
+    assessments: CapabilityAssessments | None = None
 
     @property
     def board_uid(self) -> str | None:
