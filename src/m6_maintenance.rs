@@ -399,10 +399,30 @@ pub(crate) fn evaluate_odmp_boot_report_json(
     through_bridge: bool,
     info_40: Vec<u8>,
     boot_report_96: Vec<u8>,
+    original_board_uid: Option<String>,
+    current_board_uid: Option<String>,
 ) -> PyResult<String> {
     let uid = omnibci_sdk::protocol::oddp::DeviceUid::from_bytes(parse_uid(&original_uid)?)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let job = parse_hex_16(&job_id_hex, "job_id")?;
+    let parse_board = |s: Option<String>| -> PyResult<_> {
+        match (target, s) {
+            (3, None) => Ok(None),
+            (3, Some(_)) | (_, None) => {
+                Err(PyValueError::new_err("invalid board evidence for target"))
+            }
+            (_, Some(raw)) => {
+                let board = omnibci_sdk::protocol::oddp::DeviceUid::from_bytes(parse_uid(&raw)?)
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                if target == 1 && board != uid {
+                    return Err(PyValueError::new_err("controller and board UID differ"));
+                }
+                Ok(Some(board))
+            }
+        }
+    };
+    let original_board = parse_board(original_board_uid)?;
+    let current_board = parse_board(current_board_uid)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
         let _ = (
@@ -410,6 +430,8 @@ pub(crate) fn evaluate_odmp_boot_report_json(
             target,
             uid,
             previous_boot,
+            original_board,
+            current_board,
             job,
             expected_slot,
             through_bridge,
@@ -432,16 +454,10 @@ pub(crate) fn evaluate_odmp_boot_report_json(
             job,
             expected_slot,
             through_bridge,
-            board_uid: if target == 3 { None } else { Some(uid) },
+            board_uid: original_board,
         };
         let verdict = reconnect
-            .evaluate(
-                &m,
-                target,
-                if target == 3 { None } else { Some(uid) },
-                &info,
-                &boot_report_96,
-            )
+            .evaluate(&m, target, current_board, &info, &boot_report_96)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&verdict).map_err(|e| InvalidStateError::new_err(e.to_string()))
     }

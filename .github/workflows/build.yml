@@ -130,6 +130,34 @@ jobs:
           uv pip install --python .venv-py314 --reinstall --no-deps dist/*.whl
           uv run --no-sync --python 3.14 python -m pytest -q --import-mode=importlib
           uv run --no-sync --python 3.14 python tests/check_artifacts.py
+      - name: Check out the matched RK3506 loopback service
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/checkout@v6
+        with:
+          repository: Omni-Intel/omnibci-fw-rk3506
+          ref: 87fd49ec61bff788c11a2c018500dace6b8e4476
+          path: rk3506-peer
+          token: ${{ secrets.SUBMODULES_READ_TOKEN }}
+          persist-credentials: false
+      - name: Require both RK3506 loopback tests on the installed wheel
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        env:
+          OMNIBCI_RK3506_ROOT: ${{ github.workspace }}/rk3506-peer
+          OMNIBCI_TEST_PYTHON: ${{ github.workspace }}/.venv-py314/bin/python
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/loopback.xml"
+          "$OMNIBCI_TEST_PYTHON" -m pytest --import-mode=importlib --junitxml="$report" -q \
+            tests/test_m5_tasks.py::test_rk3506_loopback_inspection_preview_marker_and_stop \
+            tests/test_m6_maintenance.py::test_rk3506_m6_maintenance_log_and_closed_record_export
+          "$OMNIBCI_TEST_PYTHON" - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          if len(cases) != 2 or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("M5 and M6 must both run")
+          PY
       - uses: actions/upload-artifact@v6
         with:
           name: wheel-${{ matrix.os }}

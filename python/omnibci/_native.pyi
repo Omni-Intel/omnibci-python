@@ -143,6 +143,8 @@ def evaluate_odmp_boot_report_json(
     through_bridge: bool,
     info_40: bytes,
     boot_report_96: bytes,
+    original_board_uid: str | None,
+    current_board_uid: str | None,
 ) -> str: ...
 def list_dongles_json() -> str: ...
 def inspect_radio_json(

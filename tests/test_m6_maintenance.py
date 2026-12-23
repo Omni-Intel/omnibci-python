@@ -74,6 +74,8 @@ def test_offline_manifest_check_and_boot_report_verdicts():
             manifest,
             target=1,
             original_uid=uid_hex,
+            original_board_uid=uid_hex,
+            current_board_uid=uid_hex,
             previous_boot=100,
             job_id_hex=job_hex,
             expected_slot=0,
@@ -84,12 +86,49 @@ def test_offline_manifest_check_and_boot_report_verdicts():
         == "Confirmed"
     )
 
+    args = dict(
+        original_uid=uid_hex,
+        previous_boot=100,
+        job_id_hex=job_hex,
+        expected_slot=0,
+        through_bridge=False,
+        info_40=info,
+        boot_report_96=report,
+    )
+    with pytest.raises(ValueError):
+        maintenance.evaluate_odmp_boot_report(manifest, target=1, **args)
+    with pytest.raises(ValueError):
+        maintenance.evaluate_odmp_boot_report(
+            manifest,
+            target=1,
+            original_board_uid=uid_hex,
+            current_board_uid="33" * 16,
+            **args,
+        )
+    component = bytearray(manifest)
+    component[5] = 2
+    with pytest.raises(ValueError):
+        maintenance.evaluate_odmp_boot_report(
+            component,
+            target=2,
+            original_board_uid="33" * 16,
+            current_board_uid="44" * 16,
+            **args,
+        )
+    component[5] = 3
+    assert (
+        maintenance.evaluate_odmp_boot_report(component, target=3, **args)
+        == "Confirmed"
+    )
+
     # Same boot_id stays Unconfirmed.
     assert (
         maintenance.evaluate_odmp_boot_report(
             manifest,
             target=1,
             original_uid=uid_hex,
+            original_board_uid=uid_hex,
+            current_board_uid=uid_hex,
             previous_boot=200,
             job_id_hex=job_hex,
             expected_slot=0,
@@ -123,6 +162,8 @@ def test_offline_manifest_check_and_boot_report_verdicts():
             manifest,
             target=1,
             original_uid=uid_hex,
+            original_board_uid=uid_hex,
+            current_board_uid=uid_hex,
             previous_boot=100,
             job_id_hex=job_hex,
             expected_slot=0,
@@ -132,6 +173,22 @@ def test_offline_manifest_check_and_boot_report_verdicts():
         )
         == "RolledBack"
     )
+
+
+@pytest.mark.parametrize("value", [False, "false", 1, None])
+def test_export_requires_explicit_boolean_authorization(value):
+    args = dict(host="127.0.0.1", port=46105, expected_uid="22" * 16)
+    with pytest.raises(ValueError, match="local_authorized"):
+        maintenance.export_odmx_log(**args, local_authorized=value)
+    with pytest.raises(ValueError, match="local_authorized"):
+        maintenance.list_odmx_records(**args)
+    with pytest.raises(ValueError, match="confidential_channel"):
+        maintenance.export_odmx_record(
+            **args,
+            record_id_hex="11" * 16,
+            local_authorized=True,
+            confidential_channel=value,
+        )
 
 
 def test_rk3506_m6_maintenance_log_and_closed_record_export():

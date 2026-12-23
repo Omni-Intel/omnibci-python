@@ -124,6 +124,12 @@ def inspect_odmx_maintenance(
     )
 
 
+def _authorized(value: bool, name: str) -> bool:
+    if value is not True:
+        raise ValueError(f"{name} must be explicitly confirmed with True")
+    return True
+
+
 def export_odmx_log(
     host: str,
     port: int,
@@ -131,7 +137,7 @@ def export_odmx_log(
     expected_uid: str,
     job_id_hex: str | None = None,
     max_bytes: int = 65536,
-    local_authorized: bool = True,
+    local_authorized: bool = False,
     timeout: float = 5.0,
 ) -> MaintenanceLogReport:
     """Export the frozen sanitized UTF-8 diagnostic log (`0037`) via ODMP Target 01."""
@@ -142,7 +148,7 @@ def export_odmx_log(
         uid,
         job_id_hex,
         max_bytes,
-        bool(local_authorized),
+        _authorized(local_authorized, "local_authorized"),
         _timeout(timeout),
     )
     data = json.loads(raw)
@@ -159,8 +165,8 @@ def list_odmx_records(
     *,
     expected_uid: str,
     job_id_hex: str | None = None,
-    local_authorized: bool = True,
-    confidential_channel: bool = True,
+    local_authorized: bool = False,
+    confidential_channel: bool = False,
     timeout: float = 5.0,
 ) -> tuple[MaintenanceRecordEntry, ...]:
     """List closed, digest-ready records (`0036`) without altering device storage."""
@@ -170,8 +176,8 @@ def list_odmx_records(
         port,
         uid,
         job_id_hex,
-        bool(local_authorized),
-        bool(confidential_channel),
+        _authorized(local_authorized, "local_authorized"),
+        _authorized(confidential_channel, "confidential_channel"),
         _timeout(timeout),
     )
     items = json.loads(raw)
@@ -194,8 +200,8 @@ def export_odmx_record(
     expected_uid: str,
     record_id_hex: str,
     job_id_hex: str | None = None,
-    local_authorized: bool = True,
-    confidential_channel: bool = True,
+    local_authorized: bool = False,
+    confidential_channel: bool = False,
     timeout: float = 10.0,
 ) -> MaintenanceExportedRecord:
     """Export one closed record (`0036`) with exact-length and SHA-256 verification."""
@@ -206,8 +212,8 @@ def export_odmx_record(
         uid,
         record_id_hex,
         job_id_hex,
-        bool(local_authorized),
-        bool(confidential_channel),
+        _authorized(local_authorized, "local_authorized"),
+        _authorized(confidential_channel, "confidential_channel"),
         _timeout(timeout),
     )
     meta = json.loads(meta_raw)
@@ -248,9 +254,21 @@ def evaluate_odmp_boot_report(
     through_bridge: bool,
     info_40: bytes,
     boot_report_96: bytes,
+    original_board_uid: str | None = None,
+    current_board_uid: str | None = None,
 ) -> InstallationVerdict:
-    """Evaluate a post-reboot `GET_BOOT_REPORT` against the original ODUM manifest."""
+    """Check the component and independent pre/post discovery board identities.
+
+    Target 03 is a standalone receiver. Omit both board UIDs only for that target.
+    """
     uid = _uid(original_uid)
+    if type(through_bridge) is not bool:
+        raise TypeError("through_bridge must be a boolean")
+    if target == 3:
+        if original_board_uid is not None or current_board_uid is not None:
+            raise ValueError("independent receiver must not supply a board UID")
+    elif original_board_uid is None or current_board_uid is None:
+        raise ValueError("both original and rediscovered board UIDs are required")
     raw = _native.evaluate_odmp_boot_report_json(
         bytes(manifest_192),
         target,
@@ -261,5 +279,7 @@ def evaluate_odmp_boot_report(
         bool(through_bridge),
         bytes(info_40),
         bytes(boot_report_96),
+        _uid(original_board_uid) if original_board_uid is not None else None,
+        _uid(current_board_uid) if current_board_uid is not None else None,
     )
     return json.loads(raw)
