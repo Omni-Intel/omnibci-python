@@ -137,7 +137,7 @@ jobs:
           repository: Omni-Intel/omnibci-fw-rk3506
           ref: 87fd49ec61bff788c11a2c018500dace6b8e4476
           path: rk3506-peer
-          token: ${{ secrets.SUBMODULES_READ_TOKEN }}
+          ssh-key: ${{ secrets.RK3506_READONLY_DEPLOY_KEY }}
           persist-credentials: false
       - name: Require both RK3506 loopback tests on the installed wheel
         if: matrix.os == 'ubuntu-24.04'
