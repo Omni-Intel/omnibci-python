@@ -8,7 +8,16 @@ import time
 from collections import deque
 from typing import Callable, Iterator, Literal
 
-from . import _native, discovery, impedance
+from . import (
+    _native,
+    discovery,
+    impedance,
+    inspection,
+    maintenance,
+    rate_pilot,
+    stream_pilot,
+    tasks,
+)
 from ._impedance import esp32, stm32
 from .config import (
     FrontendConfig,
@@ -16,18 +25,42 @@ from .config import (
     _device_type,
     _timeout,
 )
+from .maintenance import (
+    MaintenanceExportedRecord,
+    MaintenanceHealth,
+    MaintenanceInfo,
+    MaintenanceInspection,
+    MaintenanceLogReport,
+    MaintenanceProfile,
+    MaintenanceRecordEntry,
+    ManifestCheckResult,
+    check_odmp_manifest_file,
+    evaluate_odmp_boot_report,
+    export_odmx_log,
+    export_odmx_record,
+    inspect_odmx_maintenance,
+    list_odmx_records,
+)
 from .models import (
+    CapabilityAssessments,
     ComponentFirmware,
     DeviceInfo,
     DeviceMetadata,
     DongleBoardInfo,
+    DongleCandidate,
     DongleInfo,
+    EligibilityInfo,
+    FeatureInfo,
     ImpedanceResult,
     ImpedanceScanResult,
+    RadioInspection,
     Snapshot,
+    TargetInspection,
     TriggerEvent,
     TriggerTiming,
+    UsbInspection,
 )
+from .rate_pilot import UsbRateReport
 from .samples import (
     PartialReadError,
     SampleBatch,
@@ -36,13 +69,67 @@ from .samples import (
     decode_frames,
     decode_triggers,
 )
+from .stream_pilot import (
+    RadioRateReading,
+    RadioRateReport,
+    RadioStreamPilotReport,
+    StreamCounterReport,
+    UsbStreamPilotReport,
+)
+from .tasks import (
+    BandImuSample,
+    BandImuStatus,
+    HealthInfo,
+    RecorderCycleReport,
+    RecorderMarkerInfo,
+    RecorderPreviewReport,
+    RecorderStopReport,
+    TcpInspection,
+    decode_band_imu_packets,
+    decode_band_imu_status,
+)
 
 __all__ = [
+    "BandImuSample",
+    "BandImuStatus",
     "Board",
+    "CapabilityAssessments",
     "ComponentFirmware",
     "DeviceInfo",
     "DeviceMetadata",
     "DongleBoardInfo",
+    "DongleCandidate",
+    "EligibilityInfo",
+    "FeatureInfo",
+    "HealthInfo",
+    "MaintenanceExportedRecord",
+    "MaintenanceHealth",
+    "MaintenanceInfo",
+    "MaintenanceInspection",
+    "MaintenanceLogReport",
+    "MaintenanceProfile",
+    "MaintenanceRecordEntry",
+    "ManifestCheckResult",
+    "check_odmp_manifest_file",
+    "evaluate_odmp_boot_report",
+    "export_odmx_log",
+    "export_odmx_record",
+    "inspect_odmx_maintenance",
+    "list_odmx_records",
+    "RadioInspection",
+    "RadioRateReading",
+    "RadioRateReport",
+    "RadioStreamPilotReport",
+    "RecorderCycleReport",
+    "RecorderMarkerInfo",
+    "RecorderPreviewReport",
+    "RecorderStopReport",
+    "StreamCounterReport",
+    "TargetInspection",
+    "TcpInspection",
+    "UsbInspection",
+    "UsbRateReport",
+    "UsbStreamPilotReport",
     "DongleInfo",
     "FrontendConfig",
     "ImpedanceResult",
@@ -53,6 +140,8 @@ __all__ = [
     "Stm32Config",
     "TriggerEvent",
     "TriggerTiming",
+    "decode_band_imu_packets",
+    "decode_band_imu_status",
     "decode_frames",
     "decode_triggers",
 ]
@@ -107,6 +196,20 @@ class Board:
         )
         return cls(native, device_type)
 
+    list_dongles = staticmethod(inspection.list_dongles)
+    inspect_usb = staticmethod(inspection.inspect_usb)
+    set_usb_rate_pilot = staticmethod(rate_pilot.set_usb_rate_pilot)
+    inspect_radio = staticmethod(inspection.inspect_radio)
+    read_radio_rate = staticmethod(stream_pilot.read_radio_rate)
+    set_radio_rate_pilot = staticmethod(stream_pilot.set_radio_rate_pilot)
+    capture_usb_stream_pilot = staticmethod(stream_pilot.capture_usb_stream_pilot)
+    capture_radio_stream_pilot = staticmethod(stream_pilot.capture_radio_stream_pilot)
+    inspect_odmx_tcp = staticmethod(tasks.inspect_odmx_tcp)
+    rk3506_record_cycle = staticmethod(tasks.rk3506_record_cycle)
+    inspect_odmx_maintenance = staticmethod(maintenance.inspect_odmx_maintenance)
+    export_odmx_log = staticmethod(maintenance.export_odmx_log)
+    list_odmx_records = staticmethod(maintenance.list_odmx_records)
+    export_odmx_record = staticmethod(maintenance.export_odmx_record)
     discover_dongles = staticmethod(discovery.discover_dongles)
     discover = staticmethod(discovery.discover)
 

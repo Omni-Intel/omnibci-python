@@ -162,6 +162,38 @@ except PartialReadError as error:
 
 timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超时预算。每个 Board 的操作串行执行；预算不包括等待其他调用释放 Board 锁的时间。原生硬件等待释放 GIL，其他 Python 线程可以运行。当前接口为同步阻塞接口，异步程序可用 `asyncio.to_thread`；取消 Python task 不会中断已开始的原生调用。停止和关闭会等待同一 Board 上正在进行的 read 完成或超时。
 
+## 只读设备核验
+
+刷新 ESB 接收器列表时调用 `Board.list_dongles()`。它只枚举系统提供的 USB 描述符，返回候选端口、名称、VID 和 PID。需要版本、工作模式和采集板列表时，再显式运行 `Board.discover_dongles()`。后者以及 `Board.discover(transport="esb", device_type="stm32")` 都会打开接收器并执行主动扫描，请先确认接收器空闲。
+
+`Board.inspect_usb(port, device_type="eeg8", controlled_start=True)` 只适用于刚刚受控启动、入口为空且由本进程独占的板端数据口。打开串口、改变 DTR、等待超时均不能证明这一点。C3 在旧信息行明确声明 `discovery=1` 后继续读取。对 EEG-32 使用 `device_type="eeg32"`，只有已验证 AD/1 未知子命令会被安全拒绝的固件才能再传 `ad1_whitelisted=True`。保留 `esp32` 与 `stm32` 作为设备别名。
+
+`legacy_only` 表示只核对到旧协议。成功返回的 `uid` 保留 32 个十六进制字符，只有 `persistent` 为真时才能用于关联整板。`supports(feature_id)` 区分 `True`、`False` 和 `None`，缺失的能力保持未知。快照不能用于重新取得控制权。使用尚无只读检查接口的固定 SDK 构建时，该方法抛出 `NotImplementedError`，不会尝试写入旧控制命令。
+
+`features` 中的 `supported` 表示固件声明，`available`、`enabled` 和 `reason` 记录查询当时的状态。查询 `0x0002` 后，`effective_rates` 给出该目标与传输声明的采样率交集。`None` 表示未知，空元组表示没有共同速率。不能用其他路径的结果授权当前操作。
+
+EEG-32 的无线核验需要明确选择端点。ESB 使用接收器端口和刚核对过的 16 位十六进制 E73 ID。BLE 使用 `Board.discover(transport="ble", device_type="stm32")` 返回的目标 `DeviceInfo.id`。以下函数接收已经选好的空闲设备，每次只打开一条链路。
+
+```python
+from omnibci import Board
+
+
+def inspect_esb(selected):
+    return Board.inspect_radio(selected.port, transport="esb", peer=selected.id)
+
+
+def inspect_ble(selected):
+    return Board.inspect_radio(selected.id, transport="ble")
+```
+
+核验会短暂占用无线连接，返回前释放，不启动采集或协同选频。两条路径的 `board_uid` 均有值且相同才可归并。查看 `targets` 可分别核对主控、E73 和接收器。旧固件只回应旧握手时，`peer` 仍可用，`targets` 为空，`board_uid` 和 `supports(2)` 都是 `None`。查询中断、对端变化或已收到部分应答后超时会抛出异常。详见[只读核验 API](docs/api.rst)。
+
+## H563 USB 采样率试点
+
+`Board.set_usb_rate_pilot` 只用于已确认双向控制、刚完成受控启动且能独占 Data CDC 的 H563 台架。它要求链接的 SDK 明确提供 `usb-rate-pilot = 1` 接口。旧 SDK 会在接触端口前抛出 `InvalidStateError`。普通应用继续使用现有采集 API。
+
+调用前从独立记录核对 32 位十六进制整板 UID，确认当前采样率和目标采样率不同。仅当固件与输入边界均已确认时，才能显式传入 `controlled_start=True` 和 `qualified_pilot=True`。返回后分别检查 [写入结果与会话关闭结果](docs/api.rst)。状态未知时保留原事务号，不重复发送。
+
 ## 文档与开发
 
 - [使用指南](docs/index.rst)与 [API 参考](docs/api.rst)
