@@ -1,15 +1,17 @@
 //! Enumeration and discovery entry points for the Python extension.
-use crate::{config::duration, error::map_error, esb};
+#[cfg(feature = "eeg32")]
+use crate::esb;
+use crate::{duration, error::map_error};
 use omnibci_sdk::session::{self, Error};
 use pyo3::prelude::*;
 
 #[pyfunction]
 pub(crate) fn serial_ports(py: Python<'_>) -> PyResult<Vec<String>> {
-    py.detach(session::serial_ports).map_err(map_error)
+    py.detach(omnibci_sdk::discovery::serial_ports)
+        .map_err(crate::error::TransportError::new_err)
 }
 
 #[pyfunction]
-#[pyo3(signature = (timeout, device_type="esp32"))]
 pub(crate) fn discover_ble_json(
     py: Python<'_>,
     timeout: f64,
@@ -18,10 +20,12 @@ pub(crate) fn discover_ble_json(
     let timeout = duration(timeout)?;
     let devices = py
         .detach(|| match device_type {
-            "esp32" => session::discover_ble(timeout),
-            "stm32" => session::discover_stm32_ble(timeout),
+            #[cfg(feature = "eeg8")]
+            "eeg8" => session::discover_ble(timeout),
+            #[cfg(feature = "eeg32")]
+            "eeg32" => session::discover_stm32_ble(timeout),
             _ => Err(Error::InvalidConfig(
-                "device_type must be esp32 or stm32".into(),
+                "device_type does not match the installed backend".into(),
             )),
         })
         .map_err(map_error)?;
@@ -39,6 +43,7 @@ pub(crate) fn discover_ble_json(
     Ok(serde_json::Value::Array(entries).to_string())
 }
 
+#[cfg(feature = "eeg32")]
 #[pyfunction]
 pub(crate) fn list_dongles_json(py: Python<'_>) -> PyResult<String> {
     py.detach(esb::list_dongles)
@@ -46,6 +51,7 @@ pub(crate) fn list_dongles_json(py: Python<'_>) -> PyResult<String> {
         .map_err(map_error)
 }
 
+#[cfg(feature = "eeg32")]
 #[pyfunction]
 pub(crate) fn discover_dongles_json(py: Python<'_>, timeout: f64) -> PyResult<String> {
     let timeout = duration(timeout)?;

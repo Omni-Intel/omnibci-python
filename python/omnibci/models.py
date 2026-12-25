@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from typing import Literal
 
 from . import impedance
-from .config import FrontendConfig, Stm32Config
+from .config import (
+    DeviceType,
+    DeviceTypeLike,
+    FrontendConfig,
+    Stm32Config,
+    _device_type,
+)
 
 
 @dataclass(frozen=True)
@@ -16,7 +23,15 @@ class DeviceInfo:
     transport: Literal["serial", "ble", "esb"]
     address: str
     rssi_dbm: int | None = None
-    device_type: Literal["esp32", "stm32"] = "esp32"
+    device_type: DeviceTypeLike = DeviceType.EEG8
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "device_type", _device_type(self.device_type))
+
+    def __setstate__(self, state: dict) -> None:
+        # Pickle bypasses __init__, and 0.3.x stored the MCU name as a string.
+        self.__dict__.update(state)
+        self.__post_init__()
 
     @property
     def endpoint(self) -> str:
@@ -210,11 +225,26 @@ class DeviceMetadata:
     protocol: str
     stm32: ComponentFirmware | None = None
     e73: ComponentFirmware | None = None
+    device_type: DeviceType | None = field(default=None, compare=False)
+    model: str | None = None
+    mcu: str | None = None
+
+    @property
+    def firmware_version(self) -> str | None:
+        """Prefer the acquisition MCU version over composite transport text."""
+        return (self.stm32.version if self.stm32 else None) or self.firmware or None
 
     @classmethod
-    def _from_wire(cls, value: dict) -> DeviceMetadata:
-        # Older ESP32 snapshots and mocks omit the component fields entirely.
+    def _from_wire(cls, value: dict, device_type: DeviceType) -> DeviceMetadata:
+        # SDK 0.5.6 can omit the USB board identity from a session snapshot.
+        # An MCU or firmware version alone cannot distinguish board revisions.
+        hardware = value["hardware"]
+        mcu = re.match(r"(ESP32-C3|STM32H563)\b", hardware)
+        model = re.search(r"\b(?:OmniBCI-8CH|EEG-(?:8|32)-V\d+)\b", hardware)
         return cls(
+            device_type=device_type,
+            model=value.get("model") or (model.group() if model else None),
+            mcu=value.get("mcu") or (mcu.group() if mcu else None),
             firmware=value["firmware"],
             hardware=value["hardware"],
             protocol=value["protocol"],

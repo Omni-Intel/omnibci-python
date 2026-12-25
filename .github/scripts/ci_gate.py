@@ -6,18 +6,33 @@ import tomllib
 from pathlib import Path
 
 
+def project_version() -> str:
+    version = tomllib.loads(Path("pyproject.toml").read_text("utf-8"))["project"][
+        "version"
+    ]
+    manifests = [(Path("Cargo.toml"), "package")]
+    for name in ("eeg8", "eeg32", "trigger"):
+        directory = Path("backends") / name
+        manifests.extend(
+            [
+                (directory / "Cargo.toml", "package"),
+                (directory / "pyproject.toml", "project"),
+            ]
+        )
+    for path, section in manifests:
+        actual = tomllib.loads(path.read_text("utf-8"))[section]["version"]
+        if actual != version:
+            raise ValueError(f"{path} has version {actual}, expected {version}")
+    return version
+
+
 def should_run():
     if (
         os.environ.get("GITHUB_EVENT_NAME") != "push"
         or os.environ.get("GITHUB_REF_TYPE") != "branch"
     ):
         return True
-    python_version = tomllib.loads(Path("pyproject.toml").read_text())["project"][
-        "version"
-    ]
-    rust_version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
-    if python_version != rust_version:
-        raise ValueError("Python and Cargo package versions disagree")
+    python_version = project_version()
     tags = subprocess.check_output(
         ["git", "tag", "--points-at", os.environ["GITHUB_SHA"]], text=True
     ).splitlines()

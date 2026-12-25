@@ -58,7 +58,7 @@ pub(crate) fn inspect_odmx_maintenance_json(
             "provide a valid host and non-zero port",
         ));
     }
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
         let _ = (py, target, timeout);
@@ -138,7 +138,7 @@ pub(crate) fn export_odmx_log_json(
     if max_bytes == 0 || max_bytes > 1_048_576 {
         return Err(PyValueError::new_err("max_bytes must be 1..=1048576"));
     }
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
         let _ = (py, host, port, uid_bytes, job_id, local_authorized, timeout);
@@ -203,7 +203,7 @@ pub(crate) fn list_odmx_records_json(
 ) -> PyResult<String> {
     let uid_bytes = parse_uid(&expected_uid)?;
     let job_id = make_job_id(job_id_hex)?;
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
         let _ = (
@@ -286,7 +286,7 @@ pub(crate) fn export_odmx_record_json(
     let uid_bytes = parse_uid(&expected_uid)?;
     let rec_id = parse_hex_16(&record_id_hex, "record_id")?;
     let job_id = make_job_id(job_id_hex)?;
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m6_maintenance))]
     {
         let _ = (

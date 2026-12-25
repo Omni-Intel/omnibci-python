@@ -74,7 +74,7 @@ def _measurement_config(
         raise ValueError("series_kohm must be finite and within [0, 1000]")
 
     board._ensure_open()
-    if board._device_type != "esp32":
+    if board._device_type != "eeg8":
         raise _native.ConfigurationError("ESP32 impedance scan requires an ESP32 board")
     original = board.get_config()
     if not isinstance(original, FrontendConfig) or not original.verified:

@@ -20,7 +20,7 @@ pub(crate) fn inspect_usb_json(
             "confirm the USB family, port and controlled startup",
         ));
     }
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_usb_inspection))]
     {
         let _ = (py, timeout);
@@ -55,9 +55,17 @@ fn inspect(
         .find(|c| c.key == port && c.link == Link::Usb)
         .ok_or_else(|| DisconnectedError::new_err("selected USB data port not present"))?;
     let family = match family {
+        #[cfg(feature = "eeg8")]
         "esp32" => UsbFamily::Esp32Serial,
+        #[cfg(feature = "eeg32")]
         "stm32-ad1" => UsbFamily::Stm32Ad1Whitelist,
-        _ => UsbFamily::Stm32Legacy,
+        #[cfg(feature = "eeg32")]
+        "stm32" => UsbFamily::Stm32Legacy,
+        _ => {
+            return Err(PyValueError::new_err(
+                "USB family does not match the installed backend",
+            ));
+        }
     };
     let view = discovery::inspect_selected_usb_typed(
         &candidate,

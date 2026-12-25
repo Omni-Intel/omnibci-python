@@ -7,7 +7,7 @@ import re
 from typing import Iterable, Literal, TypeVar
 
 from . import _native
-from .config import _timeout
+from .config import DeviceTypeLike, _timeout
 from .models import (
     CapabilityAssessments,
     DongleCandidate,
@@ -157,7 +157,7 @@ def _assessments(data: dict) -> CapabilityAssessments:
 def inspect_usb(
     port: str,
     *,
-    device_type: Literal["esp32", "eeg8", "stm32", "eeg32"],
+    device_type: DeviceTypeLike,
     controlled_start: bool,
     ad1_whitelisted: bool = False,
     features: Iterable[int] = (2, 0x12, 0x13, 0x20, 0x30, 0x34, 0x40),

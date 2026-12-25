@@ -28,7 +28,7 @@ pub(crate) fn inspect_odmx_tcp_json(
             "provide a valid host, non-zero port and at most 128 valid feature IDs",
         ));
     }
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m5_tasks))]
     {
         let _ = (py, include_health, timeout);
@@ -96,7 +96,7 @@ pub(crate) fn rk3506_record_cycle_json(
     if preview_blocks == 0 || preview_blocks > 64 {
         return Err(PyValueError::new_err("preview_blocks must be 1..=64"));
     }
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_m5_tasks))]
     {
         let _ = (py, host, port, uid_bytes, marker_code, timeout);

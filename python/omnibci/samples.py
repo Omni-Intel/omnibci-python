@@ -11,7 +11,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from . import _native
-from .config import FrontendConfig, Stm32Config, _device_type
+from .config import (
+    DeviceType,
+    DeviceTypeLike,
+    FrontendConfig,
+    Stm32Config,
+    _device_type,
+)
 from .models import TriggerEvent, TriggerTiming
 
 
@@ -156,7 +162,7 @@ def decode_frames(
     data: bytes,
     *,
     gains: tuple[int, ...] | None = None,
-    device_type: Literal["esp32", "stm32"] = "esp32",
+    device_type: DeviceTypeLike = DeviceType.EEG8,
     sample_rate_hz: Literal[250, 500, 1000] | None = None,
 ) -> SampleBatch:
     """Decode a complete raw serial buffer using the SDK, without touching hardware.
@@ -167,20 +173,16 @@ def decode_frames(
     separately. ESP32 serial frames omit the rate. Supply the recorded
     sample_rate_hz for captures above 250 Hz.
     """
-    _device_type(device_type)
+    device_type = _device_type(device_type)
     if sample_rate_hz is not None:
-        if device_type != "esp32":
+        if device_type != DeviceType.EEG8:
             raise ValueError("STM32 sample rate is encoded in the frame")
         FrontendConfig(sample_rate_hz=sample_rate_hz)
-    config_type = Stm32Config if device_type == "stm32" else FrontendConfig
+    config_type = Stm32Config if device_type == DeviceType.EEG32 else FrontendConfig
     config = config_type() if gains is None else config_type(gains=gains)
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
-    packed = (
-        _native.decode_frames(data, config.gains)
-        if device_type == "esp32"
-        else _native.decode_frames(data, config.gains, device_type)
-    )
+    packed = _native.decode_frames(data, config.gains, device_type)
     if sample_rate_hz is not None:
         packed["sample_rate_hz"] = sample_rate_hz
     return SampleBatch._from_wire(packed)

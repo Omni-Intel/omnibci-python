@@ -63,7 +63,7 @@ def measure(
 
     with board._lock:
         board._ensure_open()
-        if board._device_type != "stm32":
+        if board._device_type != "eeg32":
             raise _native.ConfigurationError(
                 "impedance measurement requires an STM32 board"
             )

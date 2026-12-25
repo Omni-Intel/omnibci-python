@@ -22,7 +22,7 @@ Python 辅助接口
      - 校验 timeout 类型、有限性和范围。
    * - ``_combine(batches: list[SampleBatch]) -> SampleBatch | None``
      - 合并同一采集代数和采样率的批次；空列表返回 None。
-   * - ``Board.__init__(native_device, device_type="esp32")``
+   * - ``Board.__init__(native_device, device_type="eeg8")``
      - 初始化原生设备引用、待读队列和锁。
    * - ``Board._ensure_open() -> None``
      - 检查 Board 未关闭。
@@ -44,7 +44,8 @@ Python 辅助接口
 原生扩展
 --------
 
-``src/lib.rs`` 注册 ``omnibci._native``，类型声明位于 ``python/omnibci/_native.pyi``。
+公共包中的 ``omnibci._native`` 按请求延迟导入 ``_omnibci_eeg8``、``_omnibci_eeg32`` 或 ``_omnibci_trigger``。类型声明位于 ``python/omnibci/_native/__init__.pyi``，覆盖三个后端的接口。各扩展从 ``backends/<名称>/src/lib.rs`` 调用共享库 ``src/lib.rs`` 中对应的注册函数。
+
 ``device.rs`` 持有 SDK 会话，``config.rs`` 转换配置与元数据，``error.rs`` 映射异常。
 ``discovery.rs`` 提供设备枚举接口，``esb.rs`` 处理 Dongle 探测和选板，``trigger.rs`` 包装触发器。
 ``decode.rs`` 调用 SDK 离线解析器，和实时采集共用 ``samples.rs`` 封装的缓冲区字典。Python 层将其转换成 SampleBatch，并实现固定长度读取和剩余样本缓存。
@@ -53,7 +54,7 @@ Python 辅助接口
 
    class NativeDevice:
        @staticmethod
-       def connect(endpoint: str, timeout: float, device_type: str = "esp32") -> NativeDevice: ...
+       def connect(endpoint: str, timeout: float, device_type: str = "eeg8") -> NativeDevice: ...
        def start(self, timeout: float) -> None: ...
        def stop(self, timeout: float) -> None: ...
        def close(self, timeout: float) -> None: ...
@@ -64,10 +65,10 @@ Python 辅助接口
        def read(self, timeout: float) -> dict[str, Any]: ...
        def read_triggers_json(self) -> str: ...
 
-   def serial_ports() -> list[str]: ...
-   def discover_ble_json(timeout: float, device_type: str = "esp32") -> str: ...
+   def serial_ports(device_type: str = "eeg8") -> list[str]: ...
+   def discover_ble_json(timeout: float, device_type: str = "eeg8") -> str: ...
    def discover_dongles_json(timeout: float) -> str: ...
-   def decode_frames(data: bytes, gains: tuple[int, ...], device_type: str = "esp32") -> dict[str, Any]: ...
+   def decode_frames(data: bytes, gains: tuple[int, ...], device_type: str = "eeg8") -> dict[str, Any]: ...
 
    class NativeTriggerController:
        @staticmethod
@@ -80,8 +81,7 @@ Python 辅助接口
 
    def decode_triggers_json(data: bytes) -> str: ...
 
-除 ``PartialReadError`` 在 Python 层定义外，公开异常均由原生扩展定义并重新导出。
-原生扩展同时提供 ``SDK_VERSION`` 和 ``SDK_REVISION``。
+公共包通过 ``errors.py`` 定义设备异常，``samples.py`` 定义 ``PartialReadError``。三个后端用 PyO3 导入同一组 Python 异常类。加载扩展时，将其版本、``SDK_VERSION`` 和 ``SDK_REVISION`` 与核心记录的要求比较。
 
 阻抗样本隔离与恢复
 ------------------

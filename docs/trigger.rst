@@ -1,6 +1,8 @@
 硬件触发接收与发送
 ==================
 
+接收与离线解码只需 ``omnibci[eeg32]``。如需同时控制独立发送板，请安装 ``omnibci[eeg32,trigger]``。
+
 STM32 采集可使用板端 Data CDC、E73 BLE 或 ESB USB Dongle，连接要求见 :doc:`stm32`。
 外部发送板的串口由 :py:class:`omnibci.TriggerController` 独立持有，
 与采集板的 Data CDC、DFU CDC 均不是同一个端口。安装入口见 :doc:`installation`。
@@ -66,7 +68,7 @@ ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`。
 
    batches = []
    events = []
-   with Board.connect("serial://COM5", device_type="stm32") as board:
+   with Board.connect("serial://COM5", device_type="eeg32") as board:
        with TriggerController.connect("COM23", timeout=1.0) as trigger:
            board.start()
            try:

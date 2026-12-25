@@ -6,7 +6,7 @@ import json
 import threading
 import time
 from collections import deque
-from typing import Callable, Iterator, Literal
+from typing import Callable, Iterator
 
 from . import (
     _native,
@@ -20,6 +20,8 @@ from . import (
 )
 from ._impedance import esp32, stm32
 from .config import (
+    DeviceType,
+    DeviceTypeLike,
     FrontendConfig,
     Stm32Config,
     _device_type,
@@ -96,6 +98,7 @@ __all__ = [
     "CapabilityAssessments",
     "ComponentFirmware",
     "DeviceInfo",
+    "DeviceType",
     "DeviceMetadata",
     "DongleBoardInfo",
     "DongleCandidate",
@@ -154,9 +157,9 @@ class Board:
     No Python callback runs in the device's ACK or receive thread.
     """
 
-    def __init__(self, native_device, device_type="esp32"):
+    def __init__(self, native_device, device_type: DeviceTypeLike = DeviceType.EEG8):
         self._device = native_device
-        self._device_type = device_type
+        self._device_type = _device_type(device_type)
         self._pending: deque[SampleBatch] = deque()
         self._lock = threading.RLock()
         self._closed = False
@@ -167,18 +170,19 @@ class Board:
         device: str | DeviceInfo | DongleInfo | DongleBoardInfo,
         *,
         timeout: float = 15.0,
-        device_type: Literal["esp32", "stm32"] | None = None,
+        device_type: DeviceTypeLike | None = None,
     ) -> Board:
+        requested = _device_type(device_type) if device_type is not None else None
         if isinstance(device, DeviceInfo):
-            if device_type is not None and device_type != device.device_type:
+            kind = _device_type(device.device_type)
+            if requested is not None and requested != kind:
                 raise ValueError("device_type conflicts with discovered device")
-            device_type = _device_type(device.device_type)
         elif isinstance(device, (DongleInfo, DongleBoardInfo)):
-            if device_type is not None and device_type != "stm32":
+            if requested is not None and requested != DeviceType.EEG32:
                 raise ValueError("device_type conflicts with discovered ESB dongle")
-            device_type = "stm32"
+            kind = DeviceType.EEG32
         else:
-            device_type = _device_type("esp32" if device_type is None else device_type)
+            kind = requested or DeviceType.EEG8
         endpoint = (
             device.endpoint
             if isinstance(device, (DeviceInfo, DongleInfo, DongleBoardInfo))
@@ -189,12 +193,8 @@ class Board:
                 "device must be an endpoint string, DeviceInfo, DongleInfo, or DongleBoardInfo"
             )
         timeout = _timeout(timeout)
-        native = (
-            _native.NativeDevice.connect(endpoint, timeout)
-            if device_type == "esp32"
-            else _native.NativeDevice.connect(endpoint, timeout, device_type)
-        )
-        return cls(native, device_type)
+        native = _native.NativeDevice.connect(endpoint, timeout, kind)
+        return cls(native, kind)
 
     list_dongles = staticmethod(inspection.list_dongles)
     inspect_usb = staticmethod(inspection.inspect_usb)
@@ -218,13 +218,15 @@ class Board:
         with self._lock:
             value = json.loads(self._device.snapshot_json())
             value["metadata"] = (
-                DeviceMetadata._from_wire(value["metadata"])
+                DeviceMetadata._from_wire(value["metadata"], self._device_type)
                 if value["metadata"]
                 else None
             )
             value["config"] = (
                 (
-                    Stm32Config if self._device_type == "stm32" else FrontendConfig
+                    Stm32Config
+                    if self._device_type == DeviceType.EEG32
+                    else FrontendConfig
                 )._from_wire(value["config"])
                 if value["config"]
                 else None
@@ -262,7 +264,9 @@ class Board:
     def configure(
         self, config: FrontendConfig | Stm32Config, *, timeout: float = 3.0
     ) -> None:
-        expected = Stm32Config if self._device_type == "stm32" else FrontendConfig
+        expected = (
+            Stm32Config if self._device_type == DeviceType.EEG32 else FrontendConfig
+        )
         if not isinstance(config, expected):
             raise TypeError(f"config must be {expected.__name__}")
         with self._lock:
@@ -283,6 +287,10 @@ class Board:
         """
         with self._lock:
             self._ensure_open()
+            if self._device_type != DeviceType.EEG32:
+                raise _native.ConfigurationError(
+                    "hardware trigger polling requires EEG-32"
+                )
             return _trigger_events(json.loads(self._device.read_triggers_json()))
 
     def stop(self, *, timeout: float = 5.0) -> None:
@@ -352,7 +360,7 @@ class Board:
         is the explicit host A9 path. Use scan_impedance_esp32() to select a
         firmware-owned scan automatically when available.
         """
-        backend = stm32 if self._device_type == "stm32" else esp32
+        backend = stm32 if self._device_type == DeviceType.EEG32 else esp32
         return backend.measure(
             self,
             mask=mask,

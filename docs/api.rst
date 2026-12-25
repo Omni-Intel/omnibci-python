@@ -4,12 +4,27 @@
 .. py:module:: omnibci
    :synopsis: OmniBCI 设备发现、配置与 EEG 采集。
 
-公开接口均从 ``omnibci`` 导入。
+公开接口均从 ``omnibci`` 导入。安装组合和旧版迁移见 :doc:`installation`。
+
+设备系列与后端
+--------------
+
+.. py:class:: DeviceType
+
+   采集产品系列的字符串枚举。``DeviceType.EEG8`` 和 ``DeviceType.EEG32`` 分别对应 ``"eeg8"`` 和 ``"eeg32"``。发现、连接及解码也接受原有参数 ``"esp32"`` 和 ``"stm32"``。
+
+.. py:function:: available_backends() -> list[str]
+
+   按 ``eeg8``、``eeg32``、``trigger`` 的顺序列出可发现的后端模块。仅安装核心时返回空列表。该操作不会导入扩展或打开硬件。
+
+.. py:function:: has_backend(name: str) -> bool
+
+   检查指定模块是否可发现。接受设备系列、旧参数别名和 ``"trigger"``。未知名称返回 False。首次实际调用时才加载扩展并检查版本。
 
 Board
 -----
 
-.. py:class:: Board(native_device, device_type="esp32")
+.. py:class:: Board(native_device, device_type="eeg8")
 
    持有单个设备，用 :py:meth:`connect` 创建。支持 ``with``，退出时关闭设备。
 
@@ -19,11 +34,11 @@ Board
 
       :param device: ``serial://PORT``、``ble://KEY``、``esb://PORT[?board=ID]`` 或设备/Dongle 发现返回的对象。
       :param timeout: 连接超时秒数，范围 ``(0, 60]``。ESB 连接的端口枚举、Dongle 探测、选板及会话建立共用这一时限。
-      :param device_type: ``"esp32"`` 或 ``"stm32"``；省略时使用发现对象中的类型（Dongle 对象固定为 ``"stm32"``），字符串入口默认为 ESP32。
+      :param device_type: 接受 :py:class:`DeviceType` 或字符串。省略时使用发现对象中的系列，Dongle 固定为 ``"eeg32"``，字符串入口默认为 ``"eeg8"``。
 
-   .. py:staticmethod:: discover(*, transport: str = "serial", timeout: float = 10.0, device_type: str = "esp32") -> list[DeviceInfo]
+   .. py:staticmethod:: discover(*, transport: str = "serial", timeout: float = 10.0, device_type: str = "eeg8") -> list[DeviceInfo]
 
-      枚举串口候选、扫描 BLE，或探测 ESB Dongle（``transport="esb"``，仅支持 ``device_type="stm32"``）。
+      枚举串口候选、扫描 BLE，或探测 ESB Dongle（``transport="esb"``，仅支持 ``device_type="eeg32"``）。
       串口枚举不会连接并验证候选设备；timeout 仍会校验，但不用于串口枚举等待。
 
    .. py:staticmethod:: list_dongles() -> list[DongleCandidate]
@@ -215,9 +230,14 @@ Board
 DeviceInfo
 ----------
 
-.. py:class:: DeviceInfo(id: str, name: str, transport: str, address: str, rssi_dbm: int | None = None, device_type: str = "esp32")
+.. py:class:: DeviceInfo(id: str, name: str, transport: str, address: str, rssi_dbm: int | None = None, device_type: str = "eeg8")
 
    设备发现结果，不可变数据类。
+
+   .. py:attribute:: device_type
+      :type: DeviceType
+
+      规范化后的产品系列。可直接将发现对象传给 :py:meth:`Board.connect`。
 
    .. py:attribute:: id
       :type: str
@@ -351,10 +371,30 @@ ComponentFirmware
 DeviceMetadata
 --------------
 
-.. py:class:: DeviceMetadata(firmware: str, hardware: str, protocol: str, stm32: ComponentFirmware | None = None, e73: ComponentFirmware | None = None)
+.. py:class:: DeviceMetadata(firmware: str, hardware: str, protocol: str, stm32: ComponentFirmware | None = None, e73: ComponentFirmware | None = None, device_type: DeviceType | None = None, model: str | None = None, mcu: str | None = None)
 
    设备报告的版本信息，不可变数据类。顶层字段保留原有 ESP32 含义；
    ``stm32`` 和 ``e73`` 分别提供各组件独立报告的信息。
+
+   .. py:attribute:: device_type
+      :type: DeviceType | None
+
+      当前连接的产品系列。旧版元数据可能没有此字段。
+
+   .. py:attribute:: model
+      :type: str | None
+
+      可从设备报告中确认的具体板型。SDK 会话快照可能缺少板型，此时为 None。固件版本和 MCU 均不能唯一确定硬件修订版。
+
+   .. py:attribute:: mcu
+      :type: str | None
+
+      硬件信息中可识别的采集芯片，例如 ESP32-C3 或 STM32H563。未知时为 None。
+
+   .. py:property:: firmware_version
+      :type: str | None
+
+      优先使用采集 MCU 独立报告的版本，缺失时返回原始固件文本，空值返回 None。
 
    .. py:attribute:: firmware
       :type: str
@@ -702,14 +742,14 @@ Snapshot
 离线函数
 --------
 
-.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "esp32", sample_rate_hz: int | None = None) -> SampleBatch
+.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "eeg8", sample_rate_hz: int | None = None) -> SampleBatch
 
    解码完整原始串口缓冲区，不访问硬件。
 
    :param sample_rate_hz: ESP32 串口帧不含采样率，按录制时的速率传入，默认 250 Hz。STM32 自动从帧中读取。
    :param data: 原始串口协议字节流。
    :param gains: 采集时的 8 或 32 个通道增益；省略时按设备类型使用每通道 24。
-   :param device_type: ``"esp32"`` 或 ``"stm32"``，选择对应的原始串口协议。
+   :param device_type: 选择 ``"eeg8"`` 或 ``"eeg32"`` 对应的原始串口协议。
 
    跳过 CRC 错误帧，丢弃末尾不完整帧。
    STM32 缓冲区含多种采样率时抛出 ``ValueError``，请按采样率分段解码。
@@ -771,6 +811,10 @@ Snapshot
 
    继承 Exception。SDK 设备异常的共同基类。
 
+.. py:exception:: BackendNotInstalledError
+
+   继承 :py:exc:`OmniBCIError`。缺少后端时提示安装命令。扩展版本冲突或加载失败会保留相应的导入错误。
+
 .. py:exception:: DeviceTimeoutError
 
    继承 :py:exc:`OmniBCIError`，设备操作超时。
@@ -815,7 +859,7 @@ Snapshot
 .. py:data:: SDK_VERSION
    :type: str
 
-   底层 Rust SDK 版本。
+   核心要求的 Rust SDK 版本。后端加载时核对包版本、SDK 版本和提交标识。
 
 .. py:data:: SDK_REVISION
    :type: str

@@ -44,7 +44,7 @@ pub(crate) fn read_radio_rate_json(
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_radio_pilots))]
     {
         let _ = (py, expected_peer, timeout);
@@ -87,7 +87,7 @@ pub(crate) fn set_radio_rate_pilot_json(
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_radio_pilots))]
     {
         let _ = (py, uid, expected_peer, timeout);
@@ -129,7 +129,7 @@ pub(crate) fn capture_usb_stream_pilot_json(
             "confirm controlled_start, qualified_pilot and port",
         ));
     }
-    let duration = crate::config::duration(duration_s)?;
+    let duration = crate::duration(duration_s)?;
     #[cfg(not(sdk_radio_pilots))]
     {
         let _ = (py, uid, duration);
@@ -166,8 +166,8 @@ pub(crate) fn capture_radio_stream_pilot_json(
         "ble" => peer.as_deref().map(parse_peer).transpose()?,
         _ => return Err(PyValueError::new_err("transport must be 'esb' or 'ble'")),
     };
-    let duration = crate::config::duration(duration_s)?;
-    let timeout = crate::config::duration(timeout)?;
+    let duration = crate::duration(duration_s)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_radio_pilots))]
     {
         let _ = (py, uid, expected_peer, duration, timeout);

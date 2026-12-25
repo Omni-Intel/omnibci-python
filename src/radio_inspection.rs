@@ -30,7 +30,7 @@ pub(crate) fn inspect_radio_json(
             return Err(PyValueError::new_err("transport must be 'esb' or 'ble'"));
         }
     };
-    let timeout = crate::config::duration(timeout)?;
+    let timeout = crate::duration(timeout)?;
     #[cfg(not(sdk_radio_inspection))]
     {
         let _ = (py, expected_peer, timeout);

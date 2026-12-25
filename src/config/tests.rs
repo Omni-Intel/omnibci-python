@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(feature = "eeg32")]
 #[test]
 fn native_stm32_configuration_rejects_untrusted_fields() {
     let valid = serde_json::json!({"mode":0,"sample_rate_hz":250,"enabled_mask":4294967295u32,"bias_mask":4294967295u32,"loff_mask":0,"gains":vec![24;32]});

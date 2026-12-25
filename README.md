@@ -4,28 +4,39 @@
 
 | 设备 | 连接方式 | 采样率 |
 | --- | --- | --- |
-| ESP32 八导（默认） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
-| STM32 32 导 | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
+| EEG-8（默认，ESP32） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
+| EEG-32（STM32） | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
 
 ## 安装
 
-**Python 3.11+**
+Python 3.11+。从 0.4.0 起，`omnibci` 安装公共 API 和 NumPy。按设备选择后端。**从 0.3.6 或 0.3.7 升级并保留全部功能时，选择 `omnibci[all]`。**
 
-从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载与系统及 CPU 架构匹配的 wheel。将下面的路径替换为下载的 wheel 文件路径。
+| 需要的功能 | 安装目标 |
+| --- | --- |
+| 数据模型、配置校验与 NumPy 工具 | `omnibci` |
+| EEG-8 采集、阻抗与离线解码 | `omnibci[eeg8]` |
+| EEG-32 采集、阻抗、ESB、板载触发事件与离线解码 | `omnibci[eeg32]` |
+| 独立串口触发器 | `omnibci[trigger]` |
+| EEG-32 采集和独立触发器联用 | `omnibci[eeg32,trigger]` |
+| 全部后端 | `omnibci[all]` |
+
+从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载同一版本的通用核心 wheel 和所需的系统、架构对应的后端 wheel，放入 `wheels/`。以下示例安装全部功能，按需替换安装目标。仅当四个包已发布到所用软件源时才可省略 `--find-links` 和本地目录。
 
 ```sh
-python -m pip install "path/to/package.whl"
-python -c "import omnibci; print(omnibci.__version__, omnibci.SDK_REVISION)"
+python -m pip install --upgrade --find-links ./wheels "omnibci[all]==0.4.0"
+python -c "import omnibci as o; print(o.__version__, o.SDK_REVISION, o.available_backends())"
 ```
+
+支持增量补装。用 `omnibci.has_backend("eeg32")` 查询本地后端。新代码使用 `device_type="eeg8"`、`"eeg32"` 或 `DeviceType.EEG8`、`DeviceType.EEG32`。旧参数 `"esp32"` 和 `"stm32"` 仍可传入，发现结果统一返回产品系列。详见[安装和迁移说明](docs/installation.rst)。
 
 串口需要系统识别设备及相应驱动/访问权限。BLE 需要蓝牙适配器；Linux 使用 BlueZ/D-Bus，macOS 需要终端或 Python 宿主的蓝牙权限。关闭其他占用板子的 GUI/程序后再连接。
 
-## STM32 32 导采集
+## EEG-32 采集
 
 ```python
 from omnibci import Board
 
-devices = Board.discover(transport="ble", device_type="stm32", timeout=10)
+devices = Board.discover(transport="ble", device_type="eeg32", timeout=10)
 if not devices:
     raise RuntimeError("未发现 STM32/E73 BLE 设备")
 # 多台设备时，请按设备标识选择目标；这里以第一台为例。
@@ -42,20 +53,20 @@ with Board.connect(devices[0], timeout=20) as board:
 ```python
 from omnibci import Board
 
-with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
+with Board.connect("serial://COM5", device_type="eeg32", timeout=20) as board:
     result = board.measure_impedance(mask=0x0000FFFF)
     print(result.values_kohm[0], "kΩ", hex(result.clipped_mask))
 ```
 
-板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="stm32")`。
+板端 USB CDC 使用 `Board.connect("serial://COM5", device_type="eeg32")`。
 
-通过 ESB USB Dongle 采集时，先用 `Board.discover_dongles()` 查看接收器和附近的采集板，或用 `Board.discover(transport="esb", device_type="stm32")` 搜索候选。按完整的 E73 ID 选择目标板。已知端口和 ID 时，可直接调用 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32")`，将示例端口和 ID 换成实际值。
+通过 ESB USB Dongle 采集时，先用 `Board.list_dongles()` 被动列出接收器，需要探测版本与附近采集板时再显式调用 `Board.discover_dongles()` 或 `Board.discover(transport="esb", device_type="eeg32")`。按完整的 E73 ID 选择目标板。已知端口和 ID 时，可直接调用 `Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="eeg32")`，将示例端口和 ID 换成实际值。
 
-`esb://COM28` 只标识接收器。若发现结果显示 `bound` 或 `legacy`，请先配套升级 Dongle 和板载 E73，再从 `search` 结果中选板。双方确认工作信道后才能采集。详见 [STM32 连接说明](docs/stm32.rst)。
+`esb://COM28` 只标识接收器。若发现结果显示 `bound` 或 `legacy`，请先配套升级 Dongle 和板载 E73，再从 `search` 结果中选板。双方确认工作信道后才能采集。详见 [EEG-32 连接说明](docs/stm32.rst)。
 
 E73 BLE 使用独立的服务。请选择实际发现的设备，连接前核对[固件与链路要求](docs/stm32.rst)。通过 `board.info.stm32` 和 `board.info.e73` 查看各组件报告的版本与状态。断线后需要重新连接。
 
-## ESP32 八导 USB 采集
+## EEG-8 USB 采集
 
 ```python
 from omnibci import Board
@@ -75,7 +86,7 @@ with Board.connect("serial://COM5") as board:
 
 `with` 在正常退出和发生异常时均关闭设备。`connect()` 等待 SDK 确认设备就绪；`start()` / `stop()` / `configure()` 等待 SDK 状态或配置确认，失败会抛出异常。不要依赖垃圾回收释放板子。
 
-## ESP32 八导 BLE 采集
+## EEG-8 BLE 采集
 
 ```python
 from omnibci import Board
@@ -97,7 +108,7 @@ with Board.connect(devices[0], timeout=20) as board:
 
 BLE endpoint 中的 key 是平台相关的 SDK 设备标识，请使用发现的结果，不要把 MAC 地址当作 key。
 
-## ESP32 八导配置
+## EEG-8 配置
 
 ```python
 from dataclasses import replace
@@ -142,7 +153,7 @@ with Board.connect("serial://COM5") as board:
 | `sample_time_s` | 由 sample_indices / sample_rate_hz 计算的相对时间 |
 | `received_at` | 主机 `time.monotonic()` 时间轴上的近似 SDK 交付时间；合批时取最后一批，非硬件采样时间 |
 
-表中 C 为 8（ESP32）或 32（STM32），S 为 3 或 12。源时间不可用时值为 0、掩码为 false；0 配合 true 是合法回绕值，相邻差值按模 `2^32` 计算。STM32 硬件事件通过 `board.read_triggers()` 独立读取，不能只读 EEG 而忽略事件队列，见[触发指南](docs/trigger.rst)。
+表中 C 为 8（EEG-8）或 32（EEG-32），S 为 3 或 12。源时间不可用时值为 0、掩码为 false；0 配合 true 是合法回绕值，相邻差值按模 `2^32` 计算。EEG-32 硬件事件通过 `board.read_triggers()` 独立读取，不能只读 EEG 而忽略事件队列，见[触发指南](docs/trigger.rst)。
 
 `stop()` 保留已接收但尚未读取的尾部样本；新的 `start()` 清空上一次采集缓存。Rust 队列有界（128 批），消费过慢导致溢出时会报告故障，不静默覆盖旧数据。
 
@@ -158,13 +169,13 @@ except PartialReadError as error:
     # 将 partial 保存/处理
 ```
 
-所有设备异常派生自 `OmniBCIError`：`DeviceTimeoutError`、`InvalidStateError`、`ConfigurationError`、`DisconnectedError`、`BufferOverflowError`、`TransportError`。`PartialReadError` 派生自 `DeviceTimeoutError`。读取中途的设备故障同样携带 `.partial`；Python 参数错误使用 `ValueError` / `TypeError`。
+所有设备异常派生自 `OmniBCIError`：`DeviceTimeoutError`、`InvalidStateError`、`ConfigurationError`、`DisconnectedError`、`BufferOverflowError`、`TransportError`。`PartialReadError` 派生自 `DeviceTimeoutError`。缺少所选设备的原生后端时抛出 `BackendNotInstalledError`（派生自 `ImportError`）。读取中途的设备故障同样携带 `.partial`；Python 参数错误使用 `ValueError` / `TypeError`。
 
 timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超时预算。每个 Board 的操作串行执行；预算不包括等待其他调用释放 Board 锁的时间。原生硬件等待释放 GIL，其他 Python 线程可以运行。当前接口为同步阻塞接口，异步程序可用 `asyncio.to_thread`；取消 Python task 不会中断已开始的原生调用。停止和关闭会等待同一 Board 上正在进行的 read 完成或超时。
 
 ## 只读设备核验
 
-刷新 ESB 接收器列表时调用 `Board.list_dongles()`。它只枚举系统提供的 USB 描述符，返回候选端口、名称、VID 和 PID。需要版本、工作模式和采集板列表时，再显式运行 `Board.discover_dongles()`。后者以及 `Board.discover(transport="esb", device_type="stm32")` 都会打开接收器并执行主动扫描，请先确认接收器空闲。
+刷新 ESB 接收器列表时调用 `Board.list_dongles()`（需安装 `omnibci[eeg32]`）。它只枚举系统提供的 USB 描述符，返回候选端口、名称、VID 和 PID。需要版本、工作模式和采集板列表时，再显式运行 `Board.discover_dongles()`。后者以及 `Board.discover(transport="esb", device_type="eeg32")` 都会打开接收器并执行主动扫描，请先确认接收器空闲。
 
 `Board.inspect_usb(port, device_type="eeg8", controlled_start=True)` 只适用于刚刚受控启动、入口为空且由本进程独占的板端数据口。打开串口、改变 DTR、等待超时均不能证明这一点。C3 在旧信息行明确声明 `discovery=1` 后继续读取。对 EEG-32 使用 `device_type="eeg32"`，只有已验证 AD/1 未知子命令会被安全拒绝的固件才能再传 `ad1_whitelisted=True`。保留 `esp32` 与 `stm32` 作为设备别名。
 
@@ -172,7 +183,7 @@ timeout 单位秒，范围 `(0, 60]`。一次固定长度读取共用一个超�
 
 `features` 中的 `supported` 表示固件声明，`available`、`enabled` 和 `reason` 记录查询当时的状态。查询 `0x0002` 后，`effective_rates` 给出该目标与传输声明的采样率交集。`None` 表示未知，空元组表示没有共同速率。不能用其他路径的结果授权当前操作。
 
-EEG-32 的无线核验需要明确选择端点。ESB 使用接收器端口和刚核对过的 16 位十六进制 E73 ID。BLE 使用 `Board.discover(transport="ble", device_type="stm32")` 返回的目标 `DeviceInfo.id`。以下函数接收已经选好的空闲设备，每次只打开一条链路。
+EEG-32 的无线核验需要明确选择端点。ESB 使用接收器端口和刚核对过的 16 位十六进制 E73 ID。BLE 使用 `Board.discover(transport="ble", device_type="eeg32")` 返回的目标 `DeviceInfo.id`。以下函数接收已经选好的空闲设备，每次只打开一条链路。
 
 ```python
 from omnibci import Board
@@ -190,18 +201,18 @@ def inspect_ble(selected):
 
 ## H563 USB 采样率试点
 
-`Board.set_usb_rate_pilot` 只用于已确认双向控制、刚完成受控启动且能独占 Data CDC 的 H563 台架。它要求链接的 SDK 明确提供 `usb-rate-pilot = 1` 接口。旧 SDK 会在接触端口前抛出 `InvalidStateError`。普通应用继续使用现有采集 API。
+`Board.set_usb_rate_pilot`（需安装 `omnibci[eeg32]`）只用于已确认双向控制、刚完成受控启动且能独占 Data CDC 的 H563 台架。它要求链接的 SDK 明确提供 `usb-rate-pilot = 1` 接口。旧 SDK 会在接触端口前抛出 `InvalidStateError`。普通应用继续使用现有采集 API。
 
-调用前从独立记录核对 32 位十六进制整板 UID，确认当前采样率和目标采样率不同。仅当固件与输入边界均已确认时，才能显式传入 `controlled_start=True` 和 `qualified_pilot=True`。返回后分别检查 [写入结果与会话关闭结果](docs/api.rst)。状态未知时保留原事务号，不重复发送。
+调用前从独立记录核对 32 位十六进制整板 UID，确认当前采样率和目标采样率不同。仅当固件与输入边界均已确认时，才能显式传入 `controlled_start=True` 和 `qualified_pilot=True`。返回后分别检查[写入结果与会话关闭结果](docs/api.rst)。状态未知时保留原事务号，不重复发送。
 
 ## 文档与开发
 
 - [使用指南](docs/index.rst)与 [API 参考](docs/api.rst)
-- [源码安装](docs/installation.rst)、[构建与测试](docs/development.rst)及[验证记录](docs/validation.rst)
+- [安装与迁移](docs/installation.rst)、[构建与测试](docs/development.rst)及[验证记录](docs/validation.rst)
 
 ## 串口打标
 
-使用 `TriggerController` 控制独立的串口触发器。
+安装 `omnibci[trigger]` 后，使用 `TriggerController` 控制独立的串口触发器。EEG-32 的板载触发事件由 `omnibci[eeg32]` 处理，无需单独安装此后端。
 
 ```python
 from omnibci import TriggerController
@@ -214,7 +225,7 @@ with TriggerController.connect("COM23", timeout=1.0) as trigger:
 
 硬件事件读取、设备源时间、双队列示例及验证范围见[触发指南](docs/trigger.rst)。
 
-## ESP32 八导阻抗
+## EEG-8 阻抗
 
 `Board.scan_impedance_esp32()` 会自动选择扫描方式。
 

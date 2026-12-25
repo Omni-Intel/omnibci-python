@@ -15,10 +15,10 @@ def main():
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args()
     if args.endpoint is None:
-        for device in Board.discover(transport=args.transport, device_type="stm32"):
+        for device in Board.discover(transport=args.transport, device_type="eeg32"):
             print(device.name, device.endpoint, device.rssi_dbm)
         return
-    with Board.connect(args.endpoint, device_type="stm32", timeout=20) as board:
+    with Board.connect(args.endpoint, device_type="eeg32", timeout=20) as board:
         result = board.measure_impedance(
             mask=args.mask,
             series_kohm=args.series_kohm,

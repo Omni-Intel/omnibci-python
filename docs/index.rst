@@ -1,8 +1,7 @@
 OmniBCI Python SDK
 ==================
 
-OmniBCI Python SDK（包名 ``omnibci``）通过 Rust SDK 连接 ESP32-C3 + ADS1299
-八导及 STM32/E73 32 导设备，支持 USB 串口和 BLE，STM32 还可通过 ESB USB Dongle 连接，提供 250、500、1000 Hz EEG 采集（取决于固件）、前端配置和 NumPy 数据转换。
+安装 ``omnibci[eeg8]`` 或 ``omnibci[eeg32]`` 使用相应的 EEG 采集后端，安装 ``omnibci[trigger]`` 控制独立串口触发器。完整组合为 ``omnibci[all]``。支持 USB 和 BLE，EEG-32 还支持 ESB USB Dongle。采样率取决于设备、固件与传输方式。
 
 版本：|release|。
 

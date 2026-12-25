@@ -1,7 +1,7 @@
 发现与采集
 ==========
 
-本页示例默认 ESP32 八导；STM32 32 导 USB、BLE 和 ESB 连接方式见 :doc:`stm32`。
+本页示例使用默认的 EEG-8 后端，请先按 :doc:`installation` 安装 ``omnibci[eeg8]``。EEG-32 的 USB、BLE 和 ESB 连接方式见 :doc:`stm32`。
 
 USB 串口
 --------

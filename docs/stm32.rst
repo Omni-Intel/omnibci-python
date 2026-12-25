@@ -1,10 +1,10 @@
-STM32 32 导采集
+EEG-32 采集
 ============================
 
 连接与固件
 ----------
 
-``device_type="stm32"`` 选择 32 导后端。板端 USB CDC 使用
+先按 :doc:`installation` 安装 ``omnibci[eeg32]``。用 ``device_type="eeg32"`` 选择 32 导后端。板端 USB CDC 使用
 ``serial://PORT``；BLE 使用 E73 专用服务，不能套用 ESP32 的八导 BLE key。
 发现结果保留设备类型，可直接传给 ``Board.connect``。
 
@@ -15,7 +15,7 @@ STM32 32 导采集
 
    from omnibci import Board
 
-   devices = Board.discover(transport="ble", device_type="stm32", timeout=10)
+   devices = Board.discover(transport="ble", device_type="eeg32", timeout=10)
    if not devices:
        raise RuntimeError("未发现 STM32/E73 BLE 设备")
    with Board.connect(devices[0], timeout=20) as board:
@@ -28,11 +28,11 @@ STM32 32 导采集
 多台设备时，应根据发现的标识选择目标，不要假定列表顺序或把 MAC 地址当作 key。
 连接时驱动会重新扫描以恢复平台设备对象；连接超时包括扫描和握手。
 
-串口连接示例为 ``Board.connect("serial://COM5", device_type="stm32")``，
+串口连接示例为 ``Board.connect("serial://COM5", device_type="eeg32")``，
 Linux/macOS 应使用系统提供的串口路径。
 
 ESB USB Dongle 支持使用 ``Board.discover_dongles()`` 探测接收器固件版本、工作模式与附近采集板，
-或使用 ``Board.discover(transport="esb", device_type="stm32")`` 获取可直接传入 ``Board.connect`` 的候选列表；
+或使用 ``Board.discover(transport="esb", device_type="eeg32")`` 获取可直接传入 ``Board.connect`` 的候选列表；
 已知目标板子 ID 时也可以直接连接：
 
 .. code-block:: python
@@ -40,7 +40,7 @@ ESB USB Dongle 支持使用 ``Board.discover_dongles()`` 探测接收器固件�
    from omnibci import Board
 
    dongles = Board.discover_dongles(timeout=10)
-   with Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="stm32", timeout=20) as board:
+   with Board.connect("esb://COM28?board=A344B3C4FCB2E83F", device_type="eeg32", timeout=20) as board:
        print(board.info.stm32, board.info.e73)
        board.start()
        batch = board.read(250, timeout=5)
@@ -97,7 +97,7 @@ bit 0 对应 CH1；BIAS 和 LOFF 必须是 enabled 的子集。默认 enabled/bi
 
    from omnibci import Board
 
-   with Board.connect("serial://COM5", device_type="stm32", timeout=20) as board:
+   with Board.connect("serial://COM5", device_type="eeg32", timeout=20) as board:
        result = board.measure_impedance(mask=0x0000FFFF, series_kohm=9.98)
        for channel, value in enumerate(result.values_kohm, start=1):
            print(channel, value, "kΩ" if value is not None else "无效")
@@ -136,7 +136,7 @@ bit 0 对应 CH1；BIAS 和 LOFF 必须是 enabled 的子集。默认 enabled/bi
    from omnibci import decode_frames
 
    batch = decode_frames(
-       Path("capture.bin").read_bytes(), device_type="stm32", gains=(24,) * 32
+       Path("capture.bin").read_bytes(), device_type="eeg32", gains=(24,) * 32
    )
 
 离线调用不保存末尾半帧，适合完整原始 V3 缓冲区，不能直接输入 BLE 通知封包。
