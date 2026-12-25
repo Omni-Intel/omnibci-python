@@ -34,6 +34,18 @@ def test_family_names_and_legacy_inputs(monkeypatch, kind, legacy, width):
 
 
 @pytest.mark.parametrize(
+    "legacy, kind", [("esp32", o.DeviceType.EEG8), ("stm32", o.DeviceType.EEG32)]
+)
+def test_unpickle_legacy_device_info(legacy, kind):
+    device = o.DeviceInfo("port", "board", "serial", "port", device_type=kind)
+    # Reproduce the plain string stored by 0.3.x before DeviceType existed.
+    object.__setattr__(device, "device_type", legacy)
+    restored = pickle.loads(pickle.dumps(device))
+    assert restored.device_type is kind
+    assert restored == o.DeviceInfo("port", "board", "serial", "port", device_type=kind)
+
+
+@pytest.mark.parametrize(
     ("kind", "hardware", "mcu", "model"),
     [
         ("eeg8", "ESP32-C3+ADS1299", "ESP32-C3", None),

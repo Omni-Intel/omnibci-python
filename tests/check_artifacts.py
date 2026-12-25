@@ -28,6 +28,21 @@ PLATFORMS = {
 }
 
 
+def check_lock_sources() -> None:
+    lock = tomllib.loads((ROOT / "uv.lock").read_text("utf-8"))
+    for package in lock["package"]:
+        registry = package["source"].get("registry")
+        if registry is None:
+            continue
+        assert registry == "https://pypi.org/simple", (package["name"], registry)
+        files = list(package.get("wheels", []))
+        if "sdist" in package:
+            files.append(package["sdist"])
+        for file in files:
+            url = file["url"]
+            assert url.startswith("https://files.pythonhosted.org/"), url
+
+
 def audit_paths(names: set[str]) -> None:
     for name in names:
         path = PurePosixPath(name)
@@ -122,6 +137,7 @@ def main() -> None:
     parser.add_argument("--release-tag")
     args = parser.parse_args()
     if args.source:
+        check_lock_sources()
         files = list(args.dist.glob("*.tar.gz"))
         assert (
             len(files) == 4 and {check_source(path) for path in files} == DISTRIBUTIONS

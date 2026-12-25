@@ -28,6 +28,11 @@ class DeviceInfo:
     def __post_init__(self) -> None:
         object.__setattr__(self, "device_type", _device_type(self.device_type))
 
+    def __setstate__(self, state: dict) -> None:
+        # Pickle bypasses __init__, and 0.3.x stored the MCU name as a string.
+        self.__dict__.update(state)
+        self.__post_init__()
+
     @property
     def endpoint(self) -> str:
         return f"{self.transport}://{self.id}"

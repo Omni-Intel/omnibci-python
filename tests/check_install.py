@@ -183,7 +183,8 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
             "-c",
             "import omnibci as o, pickle, pathlib\n"
             f"assert o.__version__ == {prev_ver!r} and o.Board\n"
-            "state = (o.FrontendConfig(), o.Stm32Config(), o.DeviceInfo('port', 'board', 'serial', 'port', device_type='stm32'))\n"
+            "devices = [o.DeviceInfo('port', 'board', 'serial', 'port', device_type=name) for name in ('esp32', 'stm32')]\n"
+            "state = (o.FrontendConfig(), o.Stm32Config(), devices)\n"
             "pathlib.Path('legacy.pkl').write_bytes(pickle.dumps(state))",
         )
     install("omnibci[all]")
@@ -192,9 +193,12 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
         run(
             "-c",
             "import omnibci as o, pickle, pathlib\n"
-            "a, b, device = pickle.loads(pathlib.Path('legacy.pkl').read_bytes())\n"
+            "a, b, devices = pickle.loads(pathlib.Path('legacy.pkl').read_bytes())\n"
             "assert a == o.FrontendConfig() and b == o.Stm32Config()\n"
-            "assert o.decode_frames(b'', device_type=device.device_type).eeg_uv.shape == (0, 32)\n"
+            "for device, kind, width in zip(devices, o.DeviceType, (8, 32), strict=True):\n"
+            "    assert device.device_type is kind\n"
+            "    assert device == o.DeviceInfo('port', 'board', 'serial', 'port', device_type=kind)\n"
+            "    assert o.decode_frames(b'', device_type=device.device_type).eeg_uv.shape == (0, width)\n"
             "assert not any(pathlib.Path(o.__file__).parent.glob('_native.*'))",
         )
     remove("trigger")
