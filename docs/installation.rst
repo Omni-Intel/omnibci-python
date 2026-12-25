@@ -30,13 +30,13 @@ USB 串口需要设备驱动和访问权限。BLE 需要蓝牙适配器。Linux 
 安装和升级 wheel
 -----------------
 
-从 `GitHub Releases <https://github.com/Omni-Intel/omnibci-python/releases>`_ 下载同一版本的 ``omnibci-*-py3-none-any.whl`` 和所需的后端 wheel，放入 ``wheels/``。按操作系统及 Python 进程的 CPU 架构选择后端。软件源已提供对应版本时可省略 ``--find-links ./wheels``。
+默认从 `PyPI <https://pypi.org/project/omnibci/>`_ 安装，pip 会选择匹配 Python 进程架构的 wheel。如需本地安装，可从 `GitHub Releases <https://github.com/Omni-Intel/omnibci-python/releases>`_ 下载同版本的核心和所需后端 wheel，放入 ``wheels/``。
 
 从 0.3.6 或 0.3.7 单包升级时，用以下命令保留所有功能。升级前关闭使用原生模块的 Python 进程，升级后重新启动解释器或 Notebook 内核。
 
 .. code-block:: console
 
-   python -m pip install -U --find-links ./wheels "omnibci[all]==0.4.0"
+   python -m pip install -U "omnibci[all]"
    python -m pip check
    python -c "import omnibci as o; print(o.Board, o.__version__, o.available_backends())"
 
@@ -44,8 +44,8 @@ USB 串口需要设备驱动和访问权限。BLE 需要蓝牙适配器。Linux 
 
 .. code-block:: console
 
-   python -m pip install --find-links ./wheels "omnibci[eeg32,trigger]==0.4.0"
-   python -m pip install --find-links ./wheels "omnibci[eeg8]==0.4.0"
+   python -m pip install "omnibci[eeg32,trigger]"
+   python -m pip install "omnibci[eeg8]"
    python -m pip uninstall omnibci-trigger
 
 各后端与核心使用同一版本。跨版本升级时在同一条命令中列出需要保留的所有后端。安装组合不会移除之前安装的其他后端。缺少后端时，``BackendNotInstalledError`` 会提示安装目标。用本地 wheel 安装时记得加上 ``--find-links ./wheels``。

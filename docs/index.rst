@@ -24,6 +24,7 @@ OmniBCI Python SDK
    api
    internals
    development
+   publishing
    validation
 
 索引
