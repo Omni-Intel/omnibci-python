@@ -250,9 +250,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.repository == 'Omni-Intel/omnibci-python'
     needs: [wheels, source]
     runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.validate.outputs.digest }}
     permissions:
       contents: write
     concurrency:
@@ -261,6 +263,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -271,10 +274,30 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Check release tag, versions and all 19 wheels
-        run: python tests/check_artifacts.py --release-tag "$GITHUB_REF_NAME"
+        id: validate
+        run: |
+          git merge-base --is-ancestor HEAD origin/master
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
+          python tests/check_artifacts.py --release-tag "$GITHUB_REF_NAME"
+          digest=$(python .github/scripts/publish.py digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Release inputs: $GITHUB_REF_NAME $GITHUB_SHA $digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: dist/*.whl
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*.whl
+
+  dispatch:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start the trusted publishing workflow on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+        run: |
+          gh workflow run publish-pypi.yml --repo "$GITHUB_REPOSITORY" --ref master \
+            -f tag="$GITHUB_REF_NAME" -f commit="$GITHUB_SHA" -f digest="$DIGEST"

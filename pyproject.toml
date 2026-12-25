@@ -6,7 +6,7 @@ build-backend = "uv_build"
 name = "omnibci"
 version = "0.4.0"
 description = "Direct USB and BLE acquisition for OmniBCI boards, powered by the Rust SDK"
-readme = "README.md"
+readme = "README.pypi.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"

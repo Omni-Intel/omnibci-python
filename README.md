@@ -20,10 +20,10 @@ Python 3.11+。从 0.4.0 起，`omnibci` 安装公共 API 和 NumPy。按设备�
 | EEG-32 采集和独立触发器联用 | `omnibci[eeg32,trigger]` |
 | 全部后端 | `omnibci[all]` |
 
-从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载同一版本的通用核心 wheel 和所需的系统、架构对应的后端 wheel，放入 `wheels/`。以下示例安装全部功能，按需替换安装目标。仅当四个包已发布到所用软件源时才可省略 `--find-links` 和本地目录。
+从 [PyPI](https://pypi.org/project/omnibci/) 安装。以下示例安装全部功能，按需替换安装目标。也可从 [GitHub Releases](https://github.com/Omni-Intel/omnibci-python/releases) 下载同版本的核心和匹配平台的后端 wheel。维护者请参阅 [Publishing to TestPyPI and PyPI](docs/publishing.rst)。
 
 ```sh
-python -m pip install --upgrade --find-links ./wheels "omnibci[all]==0.4.0"
+python -m pip install --upgrade "omnibci[all]"
 python -c "import omnibci as o; print(o.__version__, o.SDK_REVISION, o.available_backends())"
 ```
 

@@ -66,7 +66,7 @@
 
 用 ``git submodule status sdk`` 查看源码依赖，用 ``omnibci.SDK_REVISION`` 核对核心要求的 SDK 提交标识。加载后端时会校验该标识。SDK 子模块必须固定到可从远端获取的提交；只在本机存在的提交不能作为公开构建依赖。
 四个包同步发布。更新根目录和各后端的 pyproject.toml、Cargo.toml、核心版本常量、Extras 精确依赖和锁文件。更新 SDK 时同步两个 SDK 提交常量。发布前核对 1 个通用核心 wheel、三个后端各 6 个平台的 ABI3 wheel、源提交、校验值和 CI。
-推送到 ``master``、``dev/*`` 和提交 PR 时会触发 CI。仅版本标签在所有平台验证通过后发布 GitHub Release。
+推送到 ``master``、``dev/*`` 和提交 PR 时会触发 CI。版本标签的发布流程和故障恢复步骤见 :doc:`publishing`。
 软件测试不会自动连接或刷写硬件。
 
 维护约定

@@ -1,0 +1,157 @@
+name: Publish Python wheels
+run-name: Publish ${{ inputs.tag }} via TestPyPI
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag from the build summary
+        required: true
+        type: string
+      commit:
+        description: Full release commit SHA
+        required: true
+        type: string
+      digest:
+        description: Wheel manifest SHA256 from the build summary
+        required: true
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: publish-python-${{ inputs.tag }}
+  cancel-in-progress: false
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+  RELEASE_COMMIT: ${{ inputs.commit }}
+  RELEASE_DIGEST: ${{ inputs.digest }}
+
+jobs:
+  prepare:
+    if: github.repository == 'Omni-Intel/omnibci-python' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    outputs:
+      testpypi: ${{ steps.stage.outputs.testpypi }}
+      pypi: ${{ steps.stage.outputs.pypi }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the release commit and download wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ && "$RELEASE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
+          git merge-base --is-ancestor "$RELEASE_COMMIT" HEAD
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,assets > release.json
+          gh release download "$RELEASE_TAG" --pattern '*.whl' --dir dist
+      - name: Check the tagged package layout and stage missing files
+        id: stage
+        run: |
+          mkdir source
+          git archive "$RELEASE_COMMIT" tests python pyproject.toml | tar -x -C source
+          python3 source/tests/check_artifacts.py --dist dist --release-tag "$RELEASE_TAG"
+          python3 .github/scripts/publish.py stage
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: staged-wheels
+          path: staged/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  testpypi:
+    needs: prepare
+    if: needs.prepare.outputs.testpypi != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.testpypi) }}
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    permissions:
+      id-token: write
+    steps:
+      - &download
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: staged-wheels
+          path: staged
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: staged/testpypi/${{ matrix.package }}/
+
+  verify-testpypi:
+    needs: [prepare, testpypi]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.testpypi.result == 'success' || needs.testpypi.result == 'skipped')
+    runs-on: ubuntu-24.04
+    env:
+      INDEX: testpypi
+      INDEX_URL: https://test.pypi.org/simple/
+    steps: &verify
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.commit }}
+          path: source
+          persist-credentials: false
+      - *download
+      - name: Verify every published hash and install from the selected index
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/publish.py "$INDEX"
+          python3 -m venv "$RUNNER_TEMP/verify"
+          python="$RUNNER_TEMP/verify/bin/python"
+          "$python" -m pip --isolated install --index-url https://pypi.org/simple/ --only-binary=:all: 'numpy>=1.26'
+          for delay in 0 10 20 40 60; do
+            sleep "$delay"
+            if "$python" -m pip --isolated download --no-cache-dir --only-binary=:all: --no-deps \
+                --require-hashes --index-url "$INDEX_URL" -r pins.txt -d verified; then
+              break
+            fi
+            if [[ "$delay" == 60 ]]; then exit 1; fi
+          done
+          "$python" -m pip --isolated install --no-index --find-links verified "omnibci[all]==${RELEASE_TAG#v}"
+          "$python" -m pip check
+          "$python" -I source/tests/check_install.py --probe eeg8 eeg32 trigger
+
+  pypi:
+    needs: [prepare, verify-testpypi]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      needs.verify-testpypi.result == 'success' && needs.prepare.outputs.pypi != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.pypi) }}
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    permissions:
+      id-token: write
+    steps:
+      - *download
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          repository-url: https://upload.pypi.org/legacy/
+          packages-dir: staged/pypi/${{ matrix.package }}/
+
+  verify-pypi:
+    needs: [prepare, verify-testpypi, pypi]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      needs.verify-testpypi.result == 'success' &&
+      (needs.pypi.result == 'success' || needs.pypi.result == 'skipped')
+    runs-on: ubuntu-24.04
+    env:
+      INDEX: pypi
+      INDEX_URL: https://pypi.org/simple/
+    steps: *verify
