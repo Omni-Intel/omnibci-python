@@ -6,7 +6,43 @@
 0.4.0 分包验证
 --------------
 
-2026-12-18 使用 SDK 0.5.6（``70719fe``）在 Windows x64 的 CPython 3.11 和 3.14、Linux x86_64 的 CPython 3.13 上验证本地构建。Windows 两个版本各通过 264 项非硬件测试，Linux 通过 269 项，含 EEG-8 和独立触发器的伪串口测试。Linux 使用 WSL 的本地 ``linux_x86_64`` wheel。此处未验证 manylinux 兼容性、macOS、ARM64 或真实设备。
+2026-12-25 主线对齐与六平台验证：``dev/python-modular-backends``（``5c568b0``）对齐 ``origin/master``（``8527f8e``）并固定 SDK 0.5.7（``63b1ea4``），在 Windows（``win_amd64``、``win_arm64``）、Linux（``manylinux_2_28_x86_64``、``manylinux_2_28_aarch64``）与 macOS（``macosx_*_x86_64``、``macosx_*_arm64``）六个平台完成 CI 全量回归（`GitHub Actions #51709995690 <https://github.com/Omni-Intel/omnibci-python/actions/runs/51709995690>`_），并产出 1 个通用核心 wheel、18 个 ABI3 后端 wheel 及 4 个含 ``build.rs`` 的源码包。
+
+* **自动化测试**：Windows x64（CPython 3.11、3.14）各通过 509 项非硬件测试（7 项跳过，3 项硬件测试排除），并额外通过 2/2 项 RK3506 M5/M6 回环测试；Linux ``manylinux_2_28_x86_64``（CPython 3.11、3.14）各通过 514 项非硬件测试（5 项跳过），并强制通过 2/2 项 RK3506 M5/M6 回环测试（对端固定 ``87fd49ec``）。Rust 绑定工作区 12 项测试、单特性（``eeg8`` / ``eeg32`` / ``trigger``）与空特性严格 Clippy、依赖树检查（``check_features.py``）以及固定 SDK 0.5.7 的 600 项全特性测试均通过；4 个源码包在 Windows 与 Linux 脱离 Git 检出重建后均通过全量非硬件测试。
+* **安装、卸载与跨版本升级**：``tests/check_install.py`` 在六个平台验证了纯核心、单后端、组合补装、独立卸载、``pip check``、旧版 Pickle 兼容、跨产品 M5/M6 任一采集后端可用性（缺后端报 ``BackendNotInstalledError``）及从 0.3.6 升级；Windows 与 Linux 四个平台额外验证了从 0.3.7 发布包升级至 ``omnibci[all]==0.4.0``。
+* **未覆盖范围**：本轮未执行 0.4.0 分包在真实 EEG-8、EEG-32 或独立触发器硬件上的台架验收，亦未发布至 PyPI。
+
+下表比较 Windows x64 上 0.3.6 / 0.3.7 发布包与 2026-12-25 对齐 SDK 0.5.7（``63b1ea4``）后的 0.4.0 本地构建体积。下载量为所需 wheel 总大小，安装量为 wheel 解压载荷字节数之和，不计 NumPy 和 Python 字节码缓存。每个组合均包含公共核心。
+
+.. list-table::
+   :header-rows: 1
+
+   * - 安装目标
+     - 下载量（MiB）
+     - 安装量（MiB）
+   * - 0.3.6 单包
+     - 1.502
+     - 4.068
+   * - 0.3.7 单包
+     - 1.511
+     - 4.095
+   * - 0.4.0 仅核心
+     - 0.050
+     - 0.145
+   * - ``eeg8``
+     - 1.275
+     - 3.326
+   * - ``eeg32``
+     - 1.804
+     - 4.959
+   * - ``trigger``
+     - 0.217
+     - 0.614
+   * - ``all``
+     - 3.196
+     - 8.608
+
+历史初版分包记录（2026-12-18，提交 ``044c126``，SDK 0.5.6 ``70719fe``）：在 Windows x64 的 CPython 3.11 和 3.14、Linux x86_64 的 CPython 3.13 上验证本地构建。Windows 两个版本各通过 264 项非硬件测试，Linux 通过 269 项，含 EEG-8 和独立触发器的伪串口测试。Linux 使用 WSL 的本地 ``linux_x86_64`` wheel。此处未验证 manylinux 兼容性、macOS、ARM64 或真实设备。
 
 在隔离环境中，分别验证仅装核心、单个后端、组合补装、独立卸载，以及从 0.3.6 发布版 wheel 直接升级到 ``omnibci[all]``。每次切换都运行 ``pip check`` 并在新进程中加载 API。三个后端分别独立枚举串口，无需连接设备。另验证了两种采集后端的离线解码、EEG-32 板载事件和旧版配置、设备信息的 Pickle 读取。
 
