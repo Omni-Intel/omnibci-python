@@ -96,3 +96,37 @@ fn early_results_preserve_transport_errors_and_disarm_timer() {
     drop(deadline);
     assert!(!token.is_cancelled());
 }
+
+#[test]
+fn passive_receiver_list_requires_a_dedicated_non_maintenance_descriptor() {
+    use omnibci_sdk::discovery::UsbDescriptor;
+    let base = Candidate {
+        key: "COM8".into(),
+        address: "COM8".into(),
+        link: Link::Esb,
+        name: "receiver".into(),
+        hint: None,
+        rssi_dbm: None,
+        usb: Some(UsbDescriptor {
+            vid: 0x2fe3,
+            pid: 0xb412,
+            manufacturer: None,
+            product: None,
+            interface: None,
+            serial: Some("private-serial".into()),
+        }),
+    };
+    let mut dfu = base.clone();
+    dfu.usb.as_mut().unwrap().product = Some("DFU".into());
+    let mut cable = base.clone();
+    cable.link = Link::Usb;
+    let mut missing = base.clone();
+    missing.usb = None;
+    let mut other = base.clone();
+    other.usb.as_mut().unwrap().pid = 123;
+    let devices = receiver_list(vec![dfu, missing, cable, base, other]);
+    assert_eq!(
+        devices,
+        serde_json::json!([{"port":"COM8","name":"receiver","vid":0x2fe3,"pid":0xb412}])
+    );
+}

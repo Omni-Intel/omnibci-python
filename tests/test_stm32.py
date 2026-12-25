@@ -185,6 +185,21 @@ def test_malformed_native_batch_keeps_consumed_partial():
     assert error.value.partial.sequence.tolist() == [1]
 
 
+def test_passive_receiver_refresh_does_not_scan_or_fabricate_identity(monkeypatch):
+    payload = [{"port": "COM8", "name": "receiver", "vid": 0x2FE3, "pid": 0xB412}]
+    monkeypatch.setattr(o._native, "list_dongles_json", lambda: json.dumps(payload))
+    monkeypatch.setattr(
+        o._native,
+        "discover_dongles_json",
+        lambda *_: pytest.fail("unexpected active scan"),
+    )
+    monkeypatch.setattr(o._native, "serial_ports", lambda *_: ["COM8"])
+    assert o.Board.list_dongles() == [o.DongleCandidate(**payload[0])]
+    assert o.Board.discover()[0].address == "COM8"
+    payload.clear()
+    assert o.Board.list_dongles() == []
+
+
 def test_discover_dongles_and_esb_transport(monkeypatch):
     payload = [
         {

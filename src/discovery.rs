@@ -45,6 +45,14 @@ pub(crate) fn discover_ble_json(
 
 #[cfg(feature = "eeg32")]
 #[pyfunction]
+pub(crate) fn list_dongles_json(py: Python<'_>) -> PyResult<String> {
+    py.detach(esb::list_dongles)
+        .map(|devices| devices.to_string())
+        .map_err(map_error)
+}
+
+#[cfg(feature = "eeg32")]
+#[pyfunction]
 pub(crate) fn discover_dongles_json(py: Python<'_>, timeout: f64) -> PyResult<String> {
     let timeout = duration(timeout)?;
     let dongles = py

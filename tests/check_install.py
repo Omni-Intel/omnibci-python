@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
     "version"
 ]
 BACKENDS = ("eeg8", "eeg32", "trigger")
+LEGACY_VERSIONS = {"0.3.6", "0.3.7"}
 
 
 def probe(expected: set[str]) -> None:
@@ -55,6 +57,8 @@ def probe(expected: set[str]) -> None:
                 width = 8 if name == "eeg8" else 32
                 assert o.decode_frames(b"", device_type=name).eeg_uv.shape == (0, width)
                 if name == "eeg32":
+                    dongles = o.Board.list_dongles()
+                    assert isinstance(dongles, list)
                     data = (
                         ROOT / "tests/fixtures/stm32-trigger-timing.bin"
                     ).read_bytes()
@@ -69,8 +73,59 @@ def probe(expected: set[str]) -> None:
                 assert f"omnibci[{name}]" in str(error)
             else:
                 raise AssertionError(f"missing driver did not report {name}")
+            if name == "eeg32":
+                try:
+                    o.Board.list_dongles()
+                except o.BackendNotInstalledError as error:
+                    assert "omnibci[eeg32]" in str(error)
+                else:
+                    raise AssertionError("list_dongles did not require eeg32")
+                try:
+                    o.Board.set_usb_rate_pilot(
+                        "COM3",
+                        expected_uid="11" * 16,
+                        expected_sps=250,
+                        new_sps=500,
+                        controlled_start=True,
+                        qualified_pilot=True,
+                    )
+                except o.BackendNotInstalledError as error:
+                    assert "omnibci[eeg32]" in str(error)
+                else:
+                    raise AssertionError("set_usb_rate_pilot did not require eeg32")
+    # Scheme A: cross-product M5/M6 helpers work when either eeg8 or eeg32 is installed.
+    imu_reply = bytes(
+        [0, 0x13, 1, 1, 1, 2, 4, 1, 0, 0, 0, 0, 7, 0, 0, 0, 8, 0, 0xE8, 3]
+    )
+    if expected & {"eeg8", "eeg32"}:
+        status = o.decode_band_imu_status(0x13, imu_reply)
+        assert status.state == "On" and status.ranges == (8, 1000)
+        try:
+            o.check_odmp_manifest_file(b"", b"")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid manifest did not fail with ValueError")
+    else:
+        for call in (
+            lambda: o.decode_band_imu_status(0x13, imu_reply),
+            lambda: o.check_odmp_manifest_file(b"", b""),
+        ):
+            try:
+                call()
+            except o.BackendNotInstalledError:
+                pass
+            else:
+                raise AssertionError("M5/M6 helper did not require acquisition backend")
     assert {b for b in BACKENDS if "_omnibci_" + b in sys.modules} == expected
     print("Validated", sorted(expected) or "core only", flush=True)
+
+
+def _previous_version(wheel: Path) -> str:
+    match = re.match(r"^omnibci-([0-9]+\.[0-9]+\.[0-9]+)-", wheel.name)
+    if not match or match.group(1) not in LEGACY_VERSIONS:
+        raise ValueError(f"Unsupported previous wheel version: {wheel.name}")
+    return match.group(1)
 
 
 def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
@@ -122,11 +177,12 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
     check()
     pip("uninstall", "-y", "omnibci")
     if previous:
+        prev_ver = _previous_version(previous)
         install(previous)
         run(
             "-c",
             "import omnibci as o, pickle, pathlib\n"
-            "assert o.__version__ == '0.3.6' and o.Board\n"
+            f"assert o.__version__ == {prev_ver!r} and o.Board\n"
             "state = (o.FrontendConfig(), o.Stm32Config(), o.DeviceInfo('port', 'board', 'serial', 'port', device_type='stm32'))\n"
             "pathlib.Path('legacy.pkl').write_bytes(pickle.dumps(state))",
         )
@@ -148,7 +204,7 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
-    parser.add_argument("--previous", type=Path, help="Matching 0.3.6 wheel")
+    parser.add_argument("--previous", type=Path, help="Matching 0.3.6 or 0.3.7 wheel")
     parser.add_argument("--probe", nargs="*", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.probe is not None:

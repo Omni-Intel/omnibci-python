@@ -70,7 +70,25 @@ def test_extensions_are_independent_and_share_exception_types(name, other):
     with pytest.raises(ValueError, match="backend"):
         ext.decode_frames(b"", [], other)
     assert hasattr(ext, "decode_triggers_json") == (name == "eeg32")
+    assert hasattr(ext, "list_dongles_json") == (name == "eeg32")
     assert hasattr(ext, "discover_dongles_json") == (name == "eeg32")
+    assert hasattr(ext, "inspect_radio_json") == (name == "eeg32")
+    assert hasattr(ext, "set_usb_rate_pilot_json") == (name == "eeg32")
+    assert hasattr(ext, "read_radio_rate_json") == (name == "eeg32")
+    assert hasattr(ext, "set_radio_rate_pilot_json") == (name == "eeg32")
+    assert hasattr(ext, "capture_usb_stream_pilot_json") == (name == "eeg32")
+    assert hasattr(ext, "capture_radio_stream_pilot_json") == (name == "eeg32")
+    assert hasattr(ext, "inspect_usb_json")
+    assert hasattr(ext, "inspect_odmx_tcp_json")
+    assert hasattr(ext, "rk3506_record_cycle_json")
+    assert hasattr(ext, "decode_band_imu_status_json")
+    assert hasattr(ext, "decode_band_imu_packets_json")
+    assert hasattr(ext, "inspect_odmx_maintenance_json")
+    assert hasattr(ext, "export_odmx_log_json")
+    assert hasattr(ext, "list_odmx_records_json")
+    assert hasattr(ext, "export_odmx_record_json")
+    assert hasattr(ext, "check_odmp_manifest_file_json")
+    assert hasattr(ext, "evaluate_odmp_boot_report_json")
     assert hasattr(ext.NativeDevice, "scan_impedance_esp32") == (name == "eeg8")
     assert not hasattr(ext, "NativeTriggerController")
 
@@ -80,6 +98,9 @@ def test_standalone_trigger_is_not_an_acquisition_backend():
 
     assert not hasattr(ext, "NativeDevice")
     assert not hasattr(ext, "decode_frames")
+    assert not hasattr(ext, "inspect_usb_json")
+    assert not hasattr(ext, "inspect_odmx_tcp_json")
+    assert not hasattr(ext, "check_odmp_manifest_file_json")
     assert ext.__version__ == o.__version__
     with pytest.raises(ValueError, match="device_type"):
         o.Board.connect("serial://unused", device_type="trigger")
@@ -98,9 +119,76 @@ def test_unknown_backend_does_not_import_arbitrary_modules():
     [
         ("eeg8", lambda: o.Board.connect("serial://unused")),
         ("eeg8", lambda: o.Board.discover(transport="ble")),
+        (
+            "eeg8",
+            lambda: o.Board.inspect_usb(
+                "COM3", device_type="eeg8", controlled_start=True
+            ),
+        ),
         ("eeg8", lambda: o.decode_frames(b"")),
         ("eeg32", lambda: o.Board.connect("serial://unused", device_type="stm32")),
+        ("eeg32", lambda: o.Board.list_dongles()),
         ("eeg32", lambda: o.Board.discover_dongles()),
+        (
+            "eeg32",
+            lambda: o.Board.inspect_usb(
+                "COM3", device_type="eeg32", controlled_start=True
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.inspect_radio(
+                "COM3", transport="esb", peer="0102030405060708"
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.set_usb_rate_pilot(
+                "COM3",
+                expected_uid="11" * 16,
+                expected_sps=250,
+                new_sps=500,
+                controlled_start=True,
+                qualified_pilot=True,
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.read_radio_rate(
+                "COM3", transport="esb", peer="0102030405060708"
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.set_radio_rate_pilot(
+                "COM3",
+                transport="esb",
+                peer="0102030405060708",
+                expected_uid="11" * 16,
+                expected_sps=250,
+                new_sps=500,
+                qualified_pilot=True,
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.capture_usb_stream_pilot(
+                "COM3",
+                expected_uid="11" * 16,
+                controlled_start=True,
+                qualified_pilot=True,
+            ),
+        ),
+        (
+            "eeg32",
+            lambda: o.Board.capture_radio_stream_pilot(
+                "COM3",
+                transport="esb",
+                peer="0102030405060708",
+                expected_uid="11" * 16,
+                qualified_pilot=True,
+            ),
+        ),
         ("eeg32", lambda: o.decode_frames(b"", device_type="eeg32")),
         ("eeg32", lambda: o.decode_triggers(b"")),
         ("trigger", lambda: o.TriggerController.connect("unused")),
@@ -114,6 +202,53 @@ def test_missing_backend_points_to_matching_extra(monkeypatch, name, call):
     with pytest.raises(o.BackendNotInstalledError) as exc:
         call()
     assert f'pip install "omnibci[{name}]=={o.__version__}"' in str(exc.value)
+
+
+def test_shared_m5_m6_helpers_require_any_acquisition_backend(monkeypatch):
+    monkeypatch.setattr(o._native, "has_backend", lambda _name: False)
+    monkeypatch.delitem(o._native.sys.modules, "_omnibci_eeg8", raising=False)
+    monkeypatch.delitem(o._native.sys.modules, "_omnibci_eeg32", raising=False)
+    for call in (
+        lambda: o.Board.inspect_odmx_tcp("127.0.0.1", 46105),
+        lambda: o.Board.rk3506_record_cycle("127.0.0.1", 46105, expected_uid="11" * 16),
+        lambda: o.decode_band_imu_status(0x13, b"\x00" * 20),
+        lambda: o.decode_band_imu_packets(1, 8, 1000, []),
+        lambda: o.inspect_odmx_maintenance("127.0.0.1", 46105),
+        lambda: o.export_odmx_log(
+            "127.0.0.1", 46105, expected_uid="11" * 16, local_authorized=True
+        ),
+        lambda: o.list_odmx_records(
+            "127.0.0.1",
+            46105,
+            expected_uid="11" * 16,
+            local_authorized=True,
+            confidential_channel=True,
+        ),
+        lambda: o.export_odmx_record(
+            "127.0.0.1",
+            46105,
+            expected_uid="11" * 16,
+            record_id_hex="22" * 16,
+            local_authorized=True,
+            confidential_channel=True,
+        ),
+        lambda: o.check_odmp_manifest_file(b"", b""),
+        lambda: o.evaluate_odmp_boot_report(
+            b"",
+            target=3,
+            original_uid="11" * 16,
+            previous_boot=1,
+            job_id_hex="22" * 16,
+            expected_slot=0,
+            through_bridge=False,
+            info_40=b"",
+            boot_report_96=b"",
+        ),
+    ):
+        with pytest.raises(o.BackendNotInstalledError) as exc:
+            call()
+        assert f"omnibci[eeg8]=={o.__version__}" in str(exc.value)
+        assert f"omnibci[eeg32]=={o.__version__}" in str(exc.value)
 
 
 def test_loader_keeps_dependency_failure(monkeypatch):

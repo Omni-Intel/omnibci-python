@@ -15,11 +15,19 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       should_run: ${{ steps.decide.outputs.should_run }}
+      sdk_revision: ${{ steps.sdk.outputs.revision }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Read the pinned SDK commit
+        id: sdk
+        shell: bash
+        run: |
+          read -r mode type revision path < <(git ls-tree HEAD -- sdk)
+          [[ "$mode" == 160000 && "$type" == commit && "$path" == sdk ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
@@ -32,18 +40,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, previous: 'win_amd64' }
-          - { os: windows-11-arm, previous: 'win_arm64' }
-          - { os: ubuntu-24.04, previous: 'manylinux_2_28_x86_64' }
-          - { os: ubuntu-24.04-arm, previous: 'manylinux_2_28_aarch64' }
-          - { os: macos-15-intel, previous: 'macosx_*_x86_64' }
-          - { os: macos-15, previous: 'macosx_*_arm64' }
+          - { os: windows-latest, previous: 'win_amd64', has_037: true }
+          - { os: windows-11-arm, previous: 'win_arm64', has_037: true }
+          - { os: ubuntu-24.04, previous: 'manylinux_2_28_x86_64', has_037: true }
+          - { os: ubuntu-24.04-arm, previous: 'manylinux_2_28_aarch64', has_037: true }
+          - { os: macos-15-intel, previous: 'macosx_*_x86_64', has_037: false }
+          - { os: macos-15, previous: 'macosx_*_arm64', has_037: false }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULES_READ_TOKEN || github.token }}
+          persist-credentials: false
+      - &checkout_sdk
+        name: Check out the pinned SDK
+        uses: actions/checkout@v6
+        with:
+          repository: Omni-Intel/omnibci-sdk
+          ref: ${{ needs.gate.outputs.sdk_revision }}
+          path: sdk
+          ssh-key: ${{ secrets.SDK_READONLY_DEPLOY_KEY }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -89,12 +104,16 @@ jobs:
           uv sync --locked --extra test --extra docs --no-install-workspace --python 3.11
           uv build --no-sources --package omnibci --wheel --out-dir dist
       # Each invocation resolves only the selected backend's Cargo features.
+      # Host build scripts from uv sync may require a newer glibc than manylinux.
       - name: Build eeg8 ABI3 wheel
         uses: PyO3/maturin-action@v1
         with:
           maturin-version: v1.15.0
           command: build
-          args: --release --locked --manifest-path backends/eeg8/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          args: >-
+            --release --locked --manifest-path backends/eeg8/Cargo.toml --out dist
+            ${{ runner.os == 'Linux' && '--target-dir target/manylinux' || '' }}
+            -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
       - name: Build eeg32 ABI3 wheel
@@ -102,7 +121,10 @@ jobs:
         with:
           maturin-version: v1.15.0
           command: build
-          args: --release --locked --manifest-path backends/eeg32/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          args: >-
+            --release --locked --manifest-path backends/eeg32/Cargo.toml --out dist
+            ${{ runner.os == 'Linux' && '--target-dir target/manylinux' || '' }}
+            -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
       - name: Build trigger ABI3 wheel
@@ -110,7 +132,10 @@ jobs:
         with:
           maturin-version: v1.15.0
           command: build
-          args: --release --locked --manifest-path backends/trigger/Cargo.toml --out dist -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
+          args: >-
+            --release --locked --manifest-path backends/trigger/Cargo.toml --out dist
+            ${{ runner.os == 'Linux' && '--target-dir target/manylinux' || '' }}
+            -i ${{ runner.os == 'Linux' && 'python3.11' || 'python' }}
           manylinux: '2_28'
           before-script-linux: dnf install -y dbus-devel systemd-devel pkgconf-pkg-config
       - name: Fix target ownership after manylinux build
@@ -129,8 +154,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.3.6 --repo "$GITHUB_REPOSITORY" --pattern 'omnibci-0.3.6-cp311-abi3-${{ matrix.previous }}.whl' --dir previous
-          uv run --no-sync python tests/check_install.py --previous previous/*.whl
+          gh release download v0.3.6 --repo "$GITHUB_REPOSITORY" --pattern 'omnibci-0.3.6-cp311-abi3-${{ matrix.previous }}.whl' --dir previous-036
+          uv run --no-sync python tests/check_install.py --previous previous-036/*.whl
+      - name: Test pip transitions from the released 0.3.7 wheel
+        if: matrix.has_037
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.3.7 --repo "$GITHUB_REPOSITORY" --pattern 'omnibci-0.3.7-cp311-abi3-${{ matrix.previous }}.whl' --dir previous-037
+          uv run --no-sync python tests/check_install.py --previous previous-037/*.whl
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
@@ -143,6 +176,34 @@ jobs:
           uv pip install --python .venv-py314 --reinstall --no-deps dist/*.whl
           uv run --no-sync --python 3.14 python -m pytest -q --import-mode=importlib
           uv run --no-sync --python 3.14 python tests/check_artifacts.py
+      - name: Check out the matched RK3506 loopback service
+        if: matrix.os == 'ubuntu-24.04'
+        uses: actions/checkout@v6
+        with:
+          repository: Omni-Intel/omnibci-fw-rk3506
+          ref: 87fd49ec61bff788c11a2c018500dace6b8e4476
+          path: rk3506-peer
+          ssh-key: ${{ secrets.RK3506_READONLY_DEPLOY_KEY }}
+          persist-credentials: false
+      - name: Require both RK3506 loopback tests on the installed wheel
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        env:
+          OMNIBCI_RK3506_ROOT: ${{ github.workspace }}/rk3506-peer
+          OMNIBCI_TEST_PYTHON: ${{ github.workspace }}/.venv-py314/bin/python
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/loopback.xml"
+          "$OMNIBCI_TEST_PYTHON" -m pytest --import-mode=importlib --junitxml="$report" -q \
+            tests/test_m5_tasks.py::test_rk3506_loopback_inspection_preview_marker_and_stop \
+            tests/test_m6_maintenance.py::test_rk3506_m6_maintenance_log_and_closed_record_export
+          "$OMNIBCI_TEST_PYTHON" - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          if len(cases) != 2 or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("M5 and M6 must both run")
+          PY
       - uses: actions/upload-artifact@v6
         with:
           name: wheel-${{ matrix.os }}
@@ -156,9 +217,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
-          token: ${{ secrets.SUBMODULES_READ_TOKEN || github.token }}
           persist-credentials: false
+      - *checkout_sdk
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'

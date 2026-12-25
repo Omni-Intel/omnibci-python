@@ -52,6 +52,128 @@ class DongleBoardInfo:
 
 
 @dataclass(frozen=True)
+class FeatureInfo:
+    """One query result. None means unknown, never an inferred negative."""
+
+    id: int
+    supported: bool | None
+    schema: int | None = None
+    link_mask: int | None = None
+    requires_idle: bool | None = None
+    parameters: bytes | None = None
+    available: bool | None = None
+    enabled: bool | None = None
+    reason: int | None = None
+
+
+@dataclass(frozen=True)
+class EligibilityInfo:
+    """Three-state path-aware eligibility result."""
+
+    board: Literal["supported", "unsupported", "unknown"]
+    path: Literal["supported", "unsupported", "unknown"]
+    codec: bool
+    available: bool | None
+    ready: bool
+
+
+@dataclass(frozen=True)
+class CapabilityAssessments:
+    """Grouped M5 path-aware capability assessments for the inspected board."""
+
+    bulk_config: EligibilityInfo
+    usb_impedance_scan: EligibilityInfo
+    usb_impedance_continuous: EligibilityInfo
+    native_impedance_scan: EligibilityInfo
+    native_impedance_continuous: EligibilityInfo
+    live_loff: EligibilityInfo
+    trigger_events: EligibilityInfo
+    imu: EligibilityInfo
+    sd_recording: EligibilityInfo
+    device_recording: EligibilityInfo
+    stream_subscription: EligibilityInfo
+
+
+@dataclass(frozen=True)
+class TargetInspection:
+    """Offline evidence for a single target. The port is the selected endpoint key."""
+
+    port: str
+    legacy_only: bool
+    vendor_id: int | None = None
+    product_id: int | None = None
+    board_id: int | None = None
+    revision: tuple[int, int, int] | None = None
+    board_source: int | None = None
+    revision_source: int | None = None
+    record_invalid: bool | None = None
+    uid: str | None = None
+    persistent: bool = False
+    generation: int | None = None
+    link: int | None = None
+    boot_id: int | None = None
+    path_id: int | None = None
+    features: tuple[FeatureInfo, ...] = ()
+    unavailable: tuple[tuple[int, int, int], ...] = ()
+    target: int = 0
+    complete: bool = False
+    effective_rates: tuple[int, ...] | None = None
+    assessments: CapabilityAssessments | None = None
+
+    @property
+    def board_uid(self) -> str | None:
+        """A bridge or receiver identity cannot identify the acquisition board."""
+        return self.uid if self.target == 0 and self.persistent else None
+
+    def supports(self, feature_id: int) -> bool | None:
+        """Return True, False or None for an unknown or unqueried feature."""
+        return next(
+            (item.supported for item in self.features if item.id == feature_id), None
+        )
+
+
+@dataclass(frozen=True)
+class UsbInspection(TargetInspection):
+    """Observation for one USB verification. Does not grant control."""
+
+
+@dataclass(frozen=True)
+class RadioInspection:
+    """A released BLE or ESB path. Completeness does not authorize control."""
+
+    transport: Literal["ble", "esb"]
+    key: str
+    peer: str
+    generation: int
+    complete: bool
+    targets: tuple[TargetInspection, ...]
+
+    @property
+    def board(self) -> TargetInspection | None:
+        return next((hop for hop in self.targets if hop.target == 0), None)
+
+    @property
+    def board_uid(self) -> str | None:
+        board = self.board
+        return board.board_uid if board else None
+
+    def supports(self, feature_id: int) -> bool | None:
+        """Query the acquisition board only. Missing evidence stays unknown."""
+        board = self.board
+        return board.supports(feature_id) if board else None
+
+
+@dataclass(frozen=True)
+class DongleCandidate:
+    """Passive USB descriptor. Mode, firmware and paired boards are unverified."""
+
+    port: str
+    name: str
+    vid: int
+    pid: int
+
+
+@dataclass(frozen=True)
 class DongleInfo:
     """One ESB USB dongle probed via ``discovery::Dongle::open_with_version``."""
 

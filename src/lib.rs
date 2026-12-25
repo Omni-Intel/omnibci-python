@@ -15,11 +15,23 @@ mod error;
 #[cfg(feature = "eeg32")]
 mod esb;
 #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+mod inspection;
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+mod m5_tasks;
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+mod m6_maintenance;
+#[cfg(feature = "eeg32")]
+mod radio_inspection;
+#[cfg(feature = "eeg32")]
+mod rate_pilot;
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
 mod samples;
+#[cfg(feature = "eeg32")]
+mod stream_pilot;
 #[cfg(feature = "trigger")]
 mod trigger;
 
-fn duration(seconds: f64) -> PyResult<std::time::Duration> {
+pub(crate) fn duration(seconds: f64) -> PyResult<std::time::Duration> {
     if !seconds.is_finite() || seconds <= 0.0 || seconds > 60.0 {
         return Err(pyo3::exceptions::PyValueError::new_err(
             "timeout must be finite and within (0, 60] seconds",
@@ -31,7 +43,7 @@ fn duration(seconds: f64) -> PyResult<std::time::Duration> {
 fn register_versions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "70719fe17e42dbe3171bb5acb82ff28a0ff34f85")?;
+    m.add("SDK_REVISION", "63b1ea427d43f61bd9e97e7df05079f4e702a045")?;
     Ok(())
 }
 
@@ -42,6 +54,29 @@ fn register_board(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discovery::serial_ports, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_ble_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(inspection::inspect_usb_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::inspect_odmx_tcp_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::rk3506_record_cycle_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::decode_band_imu_status_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m5_tasks::decode_band_imu_packets_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        m6_maintenance::inspect_odmx_maintenance_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(m6_maintenance::export_odmx_log_json, m)?)?;
+    m.add_function(wrap_pyfunction!(m6_maintenance::list_odmx_records_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        m6_maintenance::export_odmx_record_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        m6_maintenance::check_odmp_manifest_file_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        m6_maintenance::evaluate_odmp_boot_report_json,
+        m
+    )?)?;
     Ok(())
 }
 
@@ -54,7 +89,23 @@ pub fn register_eeg8(m: &Bound<'_, PyModule>) -> PyResult<()> {
 pub fn register_eeg32(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_board(m)?;
     m.add_function(wrap_pyfunction!(decode::decode_triggers_json, m)?)?;
+    m.add_function(wrap_pyfunction!(discovery::list_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
+    m.add_function(wrap_pyfunction!(radio_inspection::inspect_radio_json, m)?)?;
+    m.add_function(wrap_pyfunction!(rate_pilot::set_usb_rate_pilot_json, m)?)?;
+    m.add_function(wrap_pyfunction!(stream_pilot::read_radio_rate_json, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::set_radio_rate_pilot_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::capture_usb_stream_pilot_json,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
+        stream_pilot::capture_radio_stream_pilot_json,
+        m
+    )?)?;
     Ok(())
 }
 

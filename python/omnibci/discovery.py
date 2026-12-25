@@ -11,7 +11,7 @@ from .models import DeviceInfo, DongleBoardInfo, DongleInfo
 
 
 def discover_dongles(*, timeout: float = 10.0) -> list[DongleInfo]:
-    """Probe attached ESB dongles, returning firmware version, mode, and scanned boards."""
+    """Actively probe eligible receivers and scan boards. Use list_dongles for refresh."""
     timeout = _timeout(timeout)
     items = json.loads(_native.discover_dongles_json(timeout))
     return [

@@ -100,6 +100,7 @@ def check_source(path: Path) -> str:
     else:
         kind = dist.removeprefix("omnibci_")
         assert {
+            "build.rs",
             "Cargo.lock",
             "sdk/src/session.rs",
             "src/lib.rs",

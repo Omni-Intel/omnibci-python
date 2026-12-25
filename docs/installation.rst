@@ -32,7 +32,7 @@ USB 串口需要设备驱动和访问权限。BLE 需要蓝牙适配器。Linux 
 
 从 `GitHub Releases <https://github.com/Omni-Intel/omnibci-python/releases>`_ 下载同一版本的 ``omnibci-*-py3-none-any.whl`` 和所需的后端 wheel，放入 ``wheels/``。按操作系统及 Python 进程的 CPU 架构选择后端。软件源已提供对应版本时可省略 ``--find-links ./wheels``。
 
-从 0.3.6 单包升级时，用以下命令保留所有功能。升级前关闭使用原生模块的 Python 进程，升级后重新启动解释器或 Notebook 内核。
+从 0.3.6 或 0.3.7 单包升级时，用以下命令保留所有功能。升级前关闭使用原生模块的 Python 进程，升级后重新启动解释器或 Notebook 内核。
 
 .. code-block:: console
 
