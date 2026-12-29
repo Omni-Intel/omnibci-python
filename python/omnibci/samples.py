@@ -14,6 +14,7 @@ from . import _native
 from .config import (
     DeviceType,
     DeviceTypeLike,
+    EmgConfig,
     FrontendConfig,
     Stm32Config,
     _device_type,
@@ -55,6 +56,11 @@ class SampleBatch:
         return len(self.sequence)
 
     @property
+    def emg_uv(self) -> NDArray[np.float32]:
+        """Alias of eeg_uv for 8-channel EMG sample batches."""
+        return self.eeg_uv
+
+    @property
     def sample_time_s(self) -> NDArray[np.float64]:
         return self.sample_indices.astype(np.float64) / self.sample_rate_hz
 
@@ -76,7 +82,7 @@ class SampleBatch:
             if (
                 type(width) is not int
                 or type(status_width) is not int
-                or (width, status_width) not in ((8, 3), (32, 12))
+                or (width, status_width) not in ((8, 3), (8, 0), (32, 12))
             ):
                 raise ValueError("unsupported sample shape")
             arrays = [
@@ -163,22 +169,29 @@ def decode_frames(
     *,
     gains: tuple[int, ...] | None = None,
     device_type: DeviceTypeLike = DeviceType.EEG8,
-    sample_rate_hz: Literal[250, 500, 1000] | None = None,
+    sample_rate_hz: Literal[250, 500, 1000, 2000] | None = None,
 ) -> SampleBatch:
-    """Decode a complete raw serial buffer using the SDK, without touching hardware.
+    """Decode a complete raw serial or EMG v10 buffer using the SDK, without touching hardware.
 
     Not a streaming parser: trailing partial frames are not retained between calls.
     CRC-invalid frames are skipped by the SDK. Suitable for complete captured buffers.
     An STM32 buffer with mixed sample rates raises ValueError. Decode each rate
-    separately. ESP32 serial frames omit the rate. Supply the recorded
-    sample_rate_hz for captures above 250 Hz.
+    separately. ESP32 serial and EMG v10 frames omit the rate; supply the recorded
+    sample_rate_hz when different from the default (250 Hz for EEG-8, 1000 Hz for EMG-8).
     """
     device_type = _device_type(device_type)
     if sample_rate_hz is not None:
-        if device_type != DeviceType.EEG8:
+        if device_type == DeviceType.EEG32:
             raise ValueError("STM32 sample rate is encoded in the frame")
-        FrontendConfig(sample_rate_hz=sample_rate_hz)
-    config_type = Stm32Config if device_type == DeviceType.EEG32 else FrontendConfig
+        if device_type == DeviceType.EMG8:
+            EmgConfig(sample_rate_hz=sample_rate_hz)
+        else:
+            FrontendConfig(sample_rate_hz=sample_rate_hz)
+    config_type = (
+        Stm32Config
+        if device_type == DeviceType.EEG32
+        else (EmgConfig if device_type == DeviceType.EMG8 else FrontendConfig)
+    )
     config = config_type() if gains is None else config_type(gains=gains)
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")

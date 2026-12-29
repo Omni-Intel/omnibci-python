@@ -75,6 +75,7 @@ def test_isolation_resume_and_verification(tmp_path, wheels, index):
         index,
         index + "-eeg8",
         index + "-eeg32",
+        index + "-emg8",
         index + "-trigger",
     }
     for job in matrix:
@@ -97,7 +98,7 @@ def test_isolation_resume_and_verification(tmp_path, wheels, index):
     with pytest.raises(ValueError):
         pub.missing(manifest, index, VERSION, lookup)
     pins = list(pub.requirements(manifest, VERSION))
-    assert len(pins) == 4 and "".join(pins).count("--hash=sha256:") == 19
+    assert len(pins) == 5 and "".join(pins).count("--hash=sha256:") == 25
 
 
 def test_stale_404_yanked_and_network_errors():
@@ -151,7 +152,7 @@ def test_gate_rejects_mismatched_backend_version(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for directory in (
         Path("."),
-        *(Path("backends") / name for name in ("eeg8", "eeg32", "trigger")),
+        *(Path("backends") / name for name in ("eeg8", "eeg32", "emg8", "trigger")),
     ):
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "pyproject.toml").write_text(f'[project]\nversion = "{VERSION}"')

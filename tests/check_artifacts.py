@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
 VERSION = PROJECT["version"]
-BACKENDS = ("eeg8", "eeg32", "trigger")
+BACKENDS = ("eeg8", "eeg32", "emg8", "trigger")
 DISTRIBUTIONS = {"omnibci", *(f"omnibci_{name}" for name in BACKENDS)}
 CORE_FILES = {
     path.relative_to(ROOT / "python").as_posix()
@@ -140,9 +140,10 @@ def main() -> None:
         check_lock_sources()
         files = list(args.dist.glob("*.tar.gz"))
         assert (
-            len(files) == 4 and {check_source(path) for path in files} == DISTRIBUTIONS
+            len(files) == len(DISTRIBUTIONS)
+            and {check_source(path) for path in files} == DISTRIBUTIONS
         )
-        print("Validated four source distributions")
+        print(f"Validated {len(DISTRIBUTIONS)} source distributions")
         return
     files = list(args.dist.glob("*.whl"))
     tags = [check_wheel(path) for path in files]
@@ -152,7 +153,7 @@ def main() -> None:
             r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", args.release_tag
         )
         assert args.release_tag == f"v{VERSION}"
-        assert len(files) == 19, files
+        assert len(files) == 1 + 6 * len(BACKENDS), files
         for family in BACKENDS:
             platforms = [p for d, p in tags if d == f"omnibci_{family}"]
             assert len(platforms) == 6
@@ -163,7 +164,9 @@ def main() -> None:
                     platform,
                 )
     else:
-        assert len(files) == 4 and len({p for _, p in tags}) == 2, files
+        assert len(files) == len(DISTRIBUTIONS) and len({p for _, p in tags}) == 2, (
+            files
+        )
     print(f"Validated {len(files)} wheels at {VERSION}")
 
 

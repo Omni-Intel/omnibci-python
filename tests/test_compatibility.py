@@ -38,7 +38,9 @@ def test_public_exports_and_legacy_pickle_global(name: str) -> None:
     assert pickle.loads(legacy_global) is obj
 
 
-@pytest.mark.parametrize("cls", (omnibci.FrontendConfig, omnibci.Stm32Config))
+@pytest.mark.parametrize(
+    "cls", (omnibci.FrontendConfig, omnibci.Stm32Config, omnibci.EmgConfig)
+)
 def test_default_config_pickle_roundtrip(cls: type) -> None:
     obj = cls()
     restored = pickle.loads(pickle.dumps(obj))

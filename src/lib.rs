@@ -1,31 +1,42 @@
 //! Shared PyO3 conversions and registration for individually built wheels.
-#![cfg(any(feature = "eeg8", feature = "eeg32", feature = "trigger"))]
+#![cfg(any(
+    feature = "eeg8",
+    feature = "eeg32",
+    feature = "emg8",
+    feature = "trigger"
+))]
 
 use pyo3::prelude::*;
 
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod config;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod decode;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod device;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod discovery;
+#[cfg(feature = "emg8")]
+mod emg;
+#[cfg(feature = "emg8")]
+pub(crate) mod emg_sdk;
 mod error;
 #[cfg(feature = "eeg32")]
 mod esb;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod inspection;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod m5_tasks;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod m6_maintenance;
 #[cfg(feature = "eeg32")]
 mod radio_inspection;
 #[cfg(feature = "eeg32")]
 mod rate_pilot;
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod samples;
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
+mod session_types;
 #[cfg(feature = "eeg32")]
 mod stream_pilot;
 #[cfg(feature = "trigger")]
@@ -47,7 +58,7 @@ fn register_versions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 fn register_board(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_versions(m)?;
     m.add_class::<device::NativeDevice>()?;
@@ -83,6 +94,20 @@ fn register_board(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(feature = "eeg8")]
 pub fn register_eeg8(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_board(m)
+}
+
+#[cfg(feature = "emg8")]
+pub fn register_emg8(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    register_board(m)?;
+    m.add_function(wrap_pyfunction!(emg::scan_emg_dongle_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::decode_emg_battery_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::check_emg_battery_capability, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::decode_emg_imu_status_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::decode_emg_imu_sample_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::decode_emg_magnetic_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::validate_dual_emg_rig_json, m)?)?;
+    m.add_function(wrap_pyfunction!(emg::swap_dual_emg_rig_json, m)?)?;
+    Ok(())
 }
 
 #[cfg(feature = "eeg32")]

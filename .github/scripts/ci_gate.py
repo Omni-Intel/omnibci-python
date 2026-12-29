@@ -11,7 +11,7 @@ def project_version() -> str:
         "version"
     ]
     manifests = [(Path("Cargo.toml"), "package")]
-    for name in ("eeg8", "eeg32", "trigger"):
+    for name in ("eeg8", "eeg32", "emg8", "trigger"):
         directory = Path("backends") / name
         manifests.extend(
             [

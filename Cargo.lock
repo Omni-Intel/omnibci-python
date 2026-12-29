@@ -603,13 +603,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "omnibci-emg8"
+version = "0.4.0"
+dependencies = [
+ "omnibci-python",
+ "pyo3",
+]
+
+[[package]]
 name = "omnibci-python"
 version = "0.4.0"
 dependencies = [
+ "btleplug",
+ "crossbeam-channel",
+ "futures",
  "omnibci-sdk",
  "pyo3",
  "serde",
  "serde_json",
+ "serialport",
+ "tokio",
+ "windows",
 ]
 
 [[package]]
@@ -624,6 +638,7 @@ dependencies = [
  "serialport",
  "sha2",
  "tokio",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

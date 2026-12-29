@@ -10,6 +10,7 @@ from . import impedance
 from .config import (
     DeviceType,
     DeviceTypeLike,
+    EmgConfig,
     FrontendConfig,
     Stm32Config,
     _device_type,
@@ -239,8 +240,10 @@ class DeviceMetadata:
         # SDK 0.5.6 can omit the USB board identity from a session snapshot.
         # An MCU or firmware version alone cannot distinguish board revisions.
         hardware = value["hardware"]
-        mcu = re.match(r"(ESP32-C3|STM32H563)\b", hardware)
-        model = re.search(r"\b(?:OmniBCI-8CH|EEG-(?:8|32)-V\d+)\b", hardware)
+        mcu = re.match(r"(ESP32-C3|STM32H563|CH585F)\b", hardware)
+        model = re.search(
+            r"\b(?:OmniBCI-8CH|EEG-(?:8|32)-V\d+|EMG-8CH(?:-V\d+)?)\b", hardware
+        )
         return cls(
             device_type=device_type,
             model=value.get("model") or (model.group() if model else None),
@@ -263,7 +266,7 @@ class DeviceMetadata:
 class Snapshot:
     state: str
     metadata: DeviceMetadata | None
-    config: FrontendConfig | Stm32Config | None
+    config: FrontendConfig | Stm32Config | EmgConfig | None
     generation: int
     samples: int
     missing_samples: int

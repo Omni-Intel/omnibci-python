@@ -3,13 +3,13 @@ use pyo3::import_exception;
 
 import_exception!(omnibci, TransportError);
 
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 pub(crate) use session::*;
 
-#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+#[cfg(any(feature = "eeg8", feature = "eeg32", feature = "emg8"))]
 mod session {
     use super::TransportError;
-    use omnibci_sdk::session::Error;
+    use crate::session_types::Error;
     use pyo3::{PyErr, import_exception};
 
     import_exception!(omnibci, DeviceTimeoutError);

@@ -13,7 +13,11 @@ from .helpers.devices import FakeDevice
 
 @pytest.mark.parametrize(
     ("kind", "legacy", "width"),
-    [(o.DeviceType.EEG8, "esp32", 8), (o.DeviceType.EEG32, "stm32", 32)],
+    [
+        (o.DeviceType.EEG8, "esp32", 8),
+        (o.DeviceType.EEG32, "stm32", 32),
+        (o.DeviceType.EMG8, "emg", 8),
+    ],
 )
 def test_family_names_and_legacy_inputs(monkeypatch, kind, legacy, width):
     calls = []
@@ -34,7 +38,12 @@ def test_family_names_and_legacy_inputs(monkeypatch, kind, legacy, width):
 
 
 @pytest.mark.parametrize(
-    "legacy, kind", [("esp32", o.DeviceType.EEG8), ("stm32", o.DeviceType.EEG32)]
+    "legacy, kind",
+    [
+        ("esp32", o.DeviceType.EEG8),
+        ("stm32", o.DeviceType.EEG32),
+        ("emg", o.DeviceType.EMG8),
+    ],
 )
 def test_unpickle_legacy_device_info(legacy, kind):
     device = o.DeviceInfo("port", "board", "serial", "port", device_type=kind)
@@ -52,6 +61,8 @@ def test_unpickle_legacy_device_info(legacy, kind):
         ("eeg8", "ESP32-C3+ADS1299 EEG-8-V2", "ESP32-C3", "EEG-8-V2"),
         ("eeg32", "STM32H563 / ADS1299 32ch · E73 nRF52840", "STM32H563", None),
         ("eeg32", "unreported", None, None),
+        ("emg8", "CH585F + ADS1298 (ID 0x92)", "CH585F", None),
+        ("emg8", "CH585F EMG-8CH-V3", "CH585F", "EMG-8CH-V3"),
     ],
 )
 def test_board_identity_uses_reported_facts(monkeypatch, kind, hardware, mcu, model):
@@ -69,7 +80,10 @@ def test_board_identity_uses_reported_facts(monkeypatch, kind, hardware, mcu, mo
     assert info.firmware_version == ("32.1.0" if kind == "eeg32" else "1")
 
 
-@pytest.mark.parametrize(("name", "other"), [("eeg8", "eeg32"), ("eeg32", "eeg8")])
+@pytest.mark.parametrize(
+    ("name", "other"),
+    [("eeg8", "eeg32"), ("eeg32", "eeg8"), ("emg8", "eeg8")],
+)
 def test_extensions_are_independent_and_share_exception_types(name, other):
     ext = importlib.import_module("_omnibci_" + name)
     assert ext.SDK_REVISION == o.SDK_REVISION
@@ -90,6 +104,9 @@ def test_extensions_are_independent_and_share_exception_types(name, other):
     assert hasattr(ext, "set_radio_rate_pilot_json") == (name == "eeg32")
     assert hasattr(ext, "capture_usb_stream_pilot_json") == (name == "eeg32")
     assert hasattr(ext, "capture_radio_stream_pilot_json") == (name == "eeg32")
+    assert hasattr(ext, "scan_emg_dongle_json") == (name == "emg8")
+    assert hasattr(ext, "decode_emg_battery_json") == (name == "emg8")
+    assert hasattr(ext, "validate_dual_emg_rig_json") == (name == "emg8")
     assert hasattr(ext, "inspect_usb_json")
     assert hasattr(ext, "inspect_odmx_tcp_json")
     assert hasattr(ext, "rk3506_record_cycle_json")
@@ -102,6 +119,7 @@ def test_extensions_are_independent_and_share_exception_types(name, other):
     assert hasattr(ext, "check_odmp_manifest_file_json")
     assert hasattr(ext, "evaluate_odmp_boot_report_json")
     assert hasattr(ext.NativeDevice, "scan_impedance_esp32") == (name == "eeg8")
+    assert hasattr(ext.NativeDevice, "emg_battery_json") == (name == "emg8")
     assert not hasattr(ext, "NativeTriggerController")
 
 
@@ -203,6 +221,9 @@ def test_unknown_backend_does_not_import_arbitrary_modules():
         ),
         ("eeg32", lambda: o.decode_frames(b"", device_type="eeg32")),
         ("eeg32", lambda: o.decode_triggers(b"")),
+        ("emg8", lambda: o.Board.connect("serial://COM5", device_type="emg")),
+        ("emg8", lambda: o.Board.scan_emg_dongle("COM5")),
+        ("emg8", lambda: o.decode_frames(b"", device_type="emg8")),
         ("trigger", lambda: o.TriggerController.connect("unused")),
     ],
 )
@@ -220,6 +241,7 @@ def test_shared_m5_m6_helpers_require_any_acquisition_backend(monkeypatch):
     monkeypatch.setattr(o._native, "has_backend", lambda _name: False)
     monkeypatch.delitem(o._native.sys.modules, "_omnibci_eeg8", raising=False)
     monkeypatch.delitem(o._native.sys.modules, "_omnibci_eeg32", raising=False)
+    monkeypatch.delitem(o._native.sys.modules, "_omnibci_emg8", raising=False)
     for call in (
         lambda: o.Board.inspect_odmx_tcp("127.0.0.1", 46105),
         lambda: o.Board.rk3506_record_cycle("127.0.0.1", 46105, expected_uid="11" * 16),

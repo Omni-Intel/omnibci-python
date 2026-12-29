@@ -9,6 +9,7 @@ from ci_gate import project_version
 EXPECTED = {
     "eeg8": {"esp32"},
     "eeg32": {"stm32", "e73-ble"},
+    "emg8": {"emg-ch585"},
     "trigger": {"trigger"},
 }
 

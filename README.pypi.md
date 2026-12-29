@@ -10,6 +10,7 @@ Use Python 3.11 or later. The core package installs NumPy 1.26 or later and prov
 | --- | --- |
 | EEG-8 over USB or Bluetooth Low Energy | `python -m pip install "omnibci[eeg8]"` |
 | EEG-32 over USB, E73 BLE, or an ESB USB dongle | `python -m pip install "omnibci[eeg32]"` |
+| EMG-8 (CH585F wristband) over BLE or an EMG USB dongle | `python -m pip install "omnibci[emg8]"` |
 | Standalone serial trigger controller | `python -m pip install "omnibci[trigger]"` |
 | EEG-32 with a standalone trigger controller | `python -m pip install "omnibci[eeg32,trigger]"` |
 | All drivers | `python -m pip install "omnibci[all]"` |

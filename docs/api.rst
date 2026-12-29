@@ -11,11 +11,11 @@
 
 .. py:class:: DeviceType
 
-   采集产品系列的字符串枚举。``DeviceType.EEG8`` 和 ``DeviceType.EEG32`` 分别对应 ``"eeg8"`` 和 ``"eeg32"``。发现、连接及解码也接受原有参数 ``"esp32"`` 和 ``"stm32"``。
+   采集产品系列的字符串枚举。``DeviceType.EEG8``、``DeviceType.EEG32`` 和 ``DeviceType.EMG8`` 分别对应 ``"eeg8"``、``"eeg32"`` 和 ``"emg8"``。发现、连接及解码也接受原有参数 ``"esp32"``、``"stm32"`` 和别名 ``"emg"``。
 
 .. py:function:: available_backends() -> list[str]
 
-   按 ``eeg8``、``eeg32``、``trigger`` 的顺序列出可发现的后端模块。仅安装核心时返回空列表。该操作不会导入扩展或打开硬件。
+   按 ``eeg8``、``eeg32``、``emg8``、``trigger`` 的顺序列出可发现的后端模块。仅安装核心时返回空列表。该操作不会导入扩展或打开硬件。
 
 .. py:function:: has_backend(name: str) -> bool
 

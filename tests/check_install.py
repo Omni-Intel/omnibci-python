@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"][
     "version"
 ]
-BACKENDS = ("eeg8", "eeg32", "trigger")
+BACKENDS = ("eeg8", "eeg32", "emg8", "trigger")
 LEGACY_VERSIONS = {"0.3.6", "0.3.7"}
 
 
@@ -54,7 +54,7 @@ def probe(expected: set[str]) -> None:
                 else:
                     raise AssertionError("expected trigger port failure")
             else:
-                width = 8 if name == "eeg8" else 32
+                width = 32 if name == "eeg32" else 8
                 assert o.decode_frames(b"", device_type=name).eeg_uv.shape == (0, width)
                 if name == "eeg32":
                     dongles = o.Board.list_dongles()
@@ -97,7 +97,7 @@ def probe(expected: set[str]) -> None:
     imu_reply = bytes(
         [0, 0x13, 1, 1, 1, 2, 4, 1, 0, 0, 0, 0, 7, 0, 0, 0, 8, 0, 0xE8, 3]
     )
-    if expected & {"eeg8", "eeg32"}:
+    if expected & {"eeg8", "eeg32", "emg8"}:
         status = o.decode_band_imu_status(0x13, imu_reply)
         assert status.state == "On" and status.ranges == (8, 1000)
         try:
@@ -166,11 +166,13 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
         remove(name)
     install("omnibci[eeg32,trigger]")
     check("eeg32", "trigger")
+    install("omnibci[emg8]")
+    check("eeg32", "emg8", "trigger")
     install("omnibci[eeg8]")
     check(*BACKENDS)
     remove("eeg32")
-    check("eeg8", "trigger")
-    remove("trigger")
+    check("eeg8", "emg8", "trigger")
+    remove("trigger", "emg8")
     install("omnibci[eeg32]")
     check("eeg8", "eeg32")
     remove("eeg8", "eeg32")
@@ -195,14 +197,14 @@ def transitions(directory: Path, wheels: Path, previous: Path | None) -> None:
             "import omnibci as o, pickle, pathlib\n"
             "a, b, devices = pickle.loads(pathlib.Path('legacy.pkl').read_bytes())\n"
             "assert a == o.FrontendConfig() and b == o.Stm32Config()\n"
-            "for device, kind, width in zip(devices, o.DeviceType, (8, 32), strict=True):\n"
+            "for device, kind, width in zip(devices, (o.DeviceType.EEG8, o.DeviceType.EEG32), (8, 32), strict=True):\n"
             "    assert device.device_type is kind\n"
             "    assert device == o.DeviceInfo('port', 'board', 'serial', 'port', device_type=kind)\n"
             "    assert o.decode_frames(b'', device_type=device.device_type).eeg_uv.shape == (0, width)\n"
             "assert not any(pathlib.Path(o.__file__).parent.glob('_native.*'))",
         )
     remove("trigger")
-    check("eeg8", "eeg32")
+    check("eeg8", "eeg32", "emg8")
 
 
 def main() -> None:

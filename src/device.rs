@@ -1,14 +1,25 @@
 //! Python ownership and GIL boundaries for managed SDK sessions.
 #[cfg(feature = "eeg8")]
 use crate::config::{esp32_config, esp32_mask};
-use crate::{config::metadata_json, duration, error::map_error, samples::pack_samples};
+#[cfg(feature = "emg8")]
+use crate::{
+    config::emg_config,
+    emg::{battery_view_json, imu_view_json, parse_emg_serial_address},
+    emg_sdk::EmgCh585Device,
+};
+use crate::{
+    config::metadata_json,
+    duration,
+    error::map_error,
+    samples::pack_samples,
+    session_types::{Error, Samples},
+};
 #[cfg(feature = "eeg32")]
 use crate::{config::stm32_config, esb, samples::triggers_json};
 #[cfg(feature = "eeg8")]
 use omnibci_sdk::session::Device;
 #[cfg(feature = "eeg32")]
 use omnibci_sdk::session::Stm32Device;
-use omnibci_sdk::session::{Error, Samples};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::{sync::Mutex, time::Duration};
 
@@ -20,15 +31,19 @@ enum Backend {
     Esp32(Device),
     #[cfg(feature = "eeg32")]
     Stm32(Stm32Device),
+    #[cfg(feature = "emg8")]
+    Emg(EmgCh585Device),
 }
 
 impl Backend {
-    fn width(&self) -> usize {
+    fn shape(&self) -> (usize, usize) {
         match self {
             #[cfg(feature = "eeg8")]
-            Self::Esp32(_) => 8,
+            Self::Esp32(_) => (8, 3),
             #[cfg(feature = "eeg32")]
-            Self::Stm32(_) => 32,
+            Self::Stm32(_) => (32, 12),
+            #[cfg(feature = "emg8")]
+            Self::Emg(_) => (8, 0),
         }
     }
     fn start(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -37,6 +52,8 @@ impl Backend {
             Self::Esp32(d) => d.start(timeout),
             #[cfg(feature = "eeg32")]
             Self::Stm32(d) => d.start(timeout),
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => d.start(timeout),
         }
     }
     fn stop(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -45,6 +62,8 @@ impl Backend {
             Self::Esp32(d) => d.stop(timeout),
             #[cfg(feature = "eeg32")]
             Self::Stm32(d) => d.stop(timeout),
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => d.stop(timeout),
         }
     }
     fn close(&mut self, timeout: Duration) -> Result<(), Error> {
@@ -53,12 +72,12 @@ impl Backend {
             Self::Esp32(d) => d.close(timeout),
             #[cfg(feature = "eeg32")]
             Self::Stm32(d) => d.close(timeout),
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => d.close(timeout),
         }
     }
     fn read(&mut self, timeout: Duration) -> Result<Samples, Error> {
         match self {
-            // Board serializes the complete measurement transaction. Keep its
-            // existing read path while consuming the SDK's isolated LOFF queue.
             #[cfg(feature = "eeg8")]
             Self::Esp32(d) => match d.snapshot().measurement {
                 omnibci_sdk::session::MeasurementState::Idle => d.read(timeout),
@@ -66,6 +85,8 @@ impl Backend {
             },
             #[cfg(feature = "eeg32")]
             Self::Stm32(d) => d.read(timeout),
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => d.read(timeout),
         }
     }
     fn configure(&mut self, json: &str, timeout: Duration) -> Result<(), Error> {
@@ -86,6 +107,8 @@ impl Backend {
             }
             #[cfg(feature = "eeg32")]
             Self::Stm32(d) => d.configure(stm32_config(json)?, timeout),
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => d.configure_frontend(emg_config(json)?, timeout),
         }
     }
     fn snapshot_json(&self) -> String {
@@ -129,6 +152,33 @@ impl Backend {
                         "enabled_mask": c.enabled_mask,
                         "bias_mask": c.bias_mask,
                         "srb2_mask": c.srb2_mask,
+                        "gains": c.gains,
+                        "verified": c.verified,
+                    })
+                });
+                let metadata = s.metadata.map(metadata_json);
+                serde_json::json!({
+                    "state": format!("{:?}", s.state).to_lowercase(),
+                    "config": config,
+                    "metadata": metadata,
+                    "generation": s.generation,
+                    "samples": s.samples,
+                    "missing_samples": s.missing_samples,
+                    "crc_errors": s.crc_errors,
+                    "ble": s.ble,
+                    "error": s.error.map(|e| e.to_string()),
+                })
+                .to_string()
+            }
+            #[cfg(feature = "emg8")]
+            Self::Emg(d) => {
+                let s = d.snapshot();
+                let config = s.config.map(|c| {
+                    serde_json::json!({
+                        "sample_rate_hz": s.sample_rate_hz,
+                        "mode": c.mode,
+                        "enabled_mask": c.enabled_mask,
+                        "rld_enabled": c.reference != 0,
                         "gains": c.gains,
                         "verified": c.verified,
                     })
@@ -205,6 +255,18 @@ impl NativeDevice {
                     _ => Stm32Device::connect(kind, address, timeout),
                 }
                 .map(Backend::Stm32),
+                #[cfg(feature = "emg8")]
+                "emg8" => match kind {
+                    "serial" => {
+                        let (port, target) = parse_emg_serial_address(address)?;
+                        EmgCh585Device::connect_dongle(port, target, timeout)
+                    }
+                    "ble" => EmgCh585Device::connect_ble(address, timeout),
+                    _ => Err(Error::InvalidConfig(
+                        "esb:// endpoints require device_type='eeg32'".into(),
+                    )),
+                }
+                .map(Backend::Emg),
                 _ => Err(Error::InvalidConfig(
                     "device_type does not match the installed backend".into(),
                 )),
@@ -242,6 +304,10 @@ impl NativeDevice {
             Backend::Stm32(_) => Err(Error::InvalidConfig(
                 "use STM32 configuration for LOFF".into(),
             )),
+            #[cfg(feature = "emg8")]
+            Backend::Emg(_) => Err(Error::InvalidConfig(
+                "EMG-8CH does not support lead-off excitation".into(),
+            )),
         })
     }
     #[cfg(feature = "eeg8")]
@@ -270,6 +336,10 @@ impl NativeDevice {
             Backend::Stm32(_) => Err(Error::InvalidConfig(
                 "ESP32 firmware impedance scan requires an ESP32 board".into(),
             )),
+            #[cfg(feature = "emg8")]
+            Backend::Emg(_) => Err(Error::InvalidConfig(
+                "ESP32 firmware impedance scan requires an ESP32 board".into(),
+            )),
         })
     }
     fn snapshot_json(&self, py: Python<'_>) -> PyResult<String> {
@@ -287,18 +357,89 @@ impl NativeDevice {
             Backend::Esp32(_) => Err(Error::InvalidConfig(
                 "hardware trigger polling currently requires STM32".into(),
             )),
+            #[cfg(feature = "emg8")]
+            Backend::Emg(_) => Err(Error::InvalidConfig(
+                "hardware trigger polling currently requires STM32".into(),
+            )),
+        })
+    }
+    #[cfg(feature = "emg8")]
+    fn emg_battery_json(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |d| match d {
+            #[cfg(feature = "emg8")]
+            Backend::Emg(device) => Ok(battery_view_json(&device.battery()).to_string()),
+            #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+            _ => Err(Error::InvalidConfig(
+                "EMG battery telemetry requires device_type='emg8'".into(),
+            )),
+        })
+    }
+    #[cfg(feature = "emg8")]
+    fn emg_imu_json(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |d| match d {
+            #[cfg(feature = "emg8")]
+            Backend::Emg(device) => Ok(imu_view_json(&device.imu()).to_string()),
+            #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+            _ => Err(Error::InvalidConfig(
+                "EMG IMU telemetry requires device_type='emg8'".into(),
+            )),
+        })
+    }
+    #[cfg(feature = "emg8")]
+    fn refresh_emg_imu_json(&self, py: Python<'_>, timeout: f64) -> PyResult<String> {
+        let timeout = duration(timeout)?;
+        self.with(py, |d| match d {
+            #[cfg(feature = "emg8")]
+            Backend::Emg(device) => {
+                device.refresh_imu(timeout)?;
+                Ok(imu_view_json(&device.imu()).to_string())
+            }
+            #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+            _ => Err(Error::InvalidConfig(
+                "EMG IMU control requires device_type='emg8'".into(),
+            )),
+        })
+    }
+    #[cfg(feature = "emg8")]
+    fn set_emg_imu_json(&self, py: Python<'_>, enabled: bool, timeout: f64) -> PyResult<String> {
+        let timeout = duration(timeout)?;
+        self.with(py, |d| match d {
+            #[cfg(feature = "emg8")]
+            Backend::Emg(device) => {
+                device.set_imu(enabled, timeout)?;
+                Ok(imu_view_json(&device.imu()).to_string())
+            }
+            #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+            _ => Err(Error::InvalidConfig(
+                "EMG IMU control requires device_type='emg8'".into(),
+            )),
+        })
+    }
+    #[cfg(feature = "emg8")]
+    fn read_emg_magnetic_json(&self, py: Python<'_>, timeout: f64) -> PyResult<String> {
+        let timeout = duration(timeout)?;
+        self.with(py, |d| match d {
+            #[cfg(feature = "emg8")]
+            Backend::Emg(device) => {
+                let sample = device.read_magnetic(timeout)?;
+                Ok(serde_json::to_string(&sample).unwrap())
+            }
+            #[cfg(any(feature = "eeg8", feature = "eeg32"))]
+            _ => Err(Error::InvalidConfig(
+                "EMG magnetic reading requires device_type='emg8'".into(),
+            )),
         })
     }
     fn read<'py>(&self, py: Python<'py>, timeout: f64) -> PyResult<Bound<'py, PyDict>> {
         let timeout = duration(timeout)?;
-        let (samples, width) = self.with(py, |d| Ok((d.read(timeout)?, d.width())))?;
-        pack_samples(py, samples, width)
+        let (samples, (width, status_width)) =
+            self.with(py, |d| Ok((d.read(timeout)?, d.shape())))?;
+        pack_samples(py, samples, width, status_width)
     }
 }
 
 impl Drop for NativeDevice {
     fn drop(&mut self) {
-        // Forgotten explicit close must not hold Python's GIL during SDK shutdown.
         if let Ok(guard) = self.device.get_mut()
             && let Some(device) = guard.take()
         {

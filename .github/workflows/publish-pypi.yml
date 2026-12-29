@@ -122,7 +122,7 @@ jobs:
           done
           "$python" -m pip --isolated install --no-index --find-links verified "omnibci[all]==${RELEASE_TAG#v}"
           "$python" -m pip check
-          "$python" -I source/tests/check_install.py --probe eeg8 eeg32 trigger
+          "$python" -I source/tests/check_install.py --probe eeg8 eeg32 emg8 trigger
 
   pypi:
     needs: [prepare, verify-testpypi]

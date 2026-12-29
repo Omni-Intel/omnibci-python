@@ -22,8 +22,10 @@ classifiers = [
 [project.optional-dependencies]
 eeg8 = ["omnibci-eeg8==0.4.0"]
 eeg32 = ["omnibci-eeg32==0.4.0"]
+emg8 = ["omnibci-emg8==0.4.0"]
+emg = ["omnibci-emg8==0.4.0"]
 trigger = ["omnibci-trigger==0.4.0"]
-all = ["omnibci-eeg8==0.4.0", "omnibci-eeg32==0.4.0", "omnibci-trigger==0.4.0"]
+all = ["omnibci-eeg8==0.4.0", "omnibci-eeg32==0.4.0", "omnibci-emg8==0.4.0", "omnibci-trigger==0.4.0"]
 test = ["pytest>=8", "maturin>=1.15,<2", "ruff==0.16.10"]
 docs = ["Sphinx>=8,<10"]
 
@@ -42,6 +44,7 @@ members = ["backends/*"]
 omnibci = { workspace = true }
 omnibci-eeg8 = { workspace = true }
 omnibci-eeg32 = { workspace = true }
+omnibci-emg8 = { workspace = true }
 omnibci-trigger = { workspace = true }
 
 [tool.pytest.ini_options]

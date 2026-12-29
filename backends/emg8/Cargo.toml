@@ -1,0 +1,16 @@
+[package]
+name = "omnibci-emg8"
+version = "0.4.0"
+edition = "2024"
+publish = false
+description = "OmniBCI EMG-8 (CH585F + ADS1298) BLE and USB Dongle acquisition backend"
+repository = "https://github.com/Omni-Intel/omnibci-python"
+license = "BSD-3-Clause"
+
+[lib]
+name = "_omnibci_emg8"
+crate-type = ["cdylib"]
+
+[dependencies]
+omnibci-python = { path = "../..", default-features = false, features = ["emg8"] }
+pyo3 = { version = "0.29.2", features = ["abi3-py311"] }

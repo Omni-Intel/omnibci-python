@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | EEG-8（默认，ESP32） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
 | EEG-32（STM32） | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
+| EMG-8（CH585F 手环） | BLE、EMG USB Dongle（支持定向 MAC 连接与双肢体防串扰） | 板端报告（默认 1000 Hz，支持 V3 电池电压、六轴 IMU 与空闲磁场读取）。 |
 
 ## 安装
 
@@ -16,6 +17,7 @@ Python 3.11+。从 0.4.0 起，`omnibci` 安装公共 API 和 NumPy。按设备�
 | 数据模型、配置校验与 NumPy 工具 | `omnibci` |
 | EEG-8 采集、阻抗与离线解码 | `omnibci[eeg8]` |
 | EEG-32 采集、阻抗、ESB、板载触发事件与离线解码 | `omnibci[eeg32]` |
+| EMG-8 手环采集、电池/六轴 IMU 控制、Dongle 定向连接与离线解码 | `omnibci[emg8]`（或 `omnibci[emg]`） |
 | 独立串口触发器 | `omnibci[trigger]` |
 | EEG-32 采集和独立触发器联用 | `omnibci[eeg32,trigger]` |
 | 全部后端 | `omnibci[all]` |

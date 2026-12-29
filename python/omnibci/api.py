@@ -11,6 +11,7 @@ from typing import Callable, Iterator
 from . import (
     _native,
     discovery,
+    emg,
     impedance,
     inspection,
     maintenance,
@@ -22,10 +23,30 @@ from ._impedance import esp32, stm32
 from .config import (
     DeviceType,
     DeviceTypeLike,
+    EmgConfig,
     FrontendConfig,
     Stm32Config,
     _device_type,
     _timeout,
+)
+from .emg import (
+    DualEmgRigConfig,
+    EmgBatteryStatus,
+    EmgBatteryView,
+    EmgDongleBoardInfo,
+    EmgImuSample,
+    EmgImuStatus,
+    EmgImuView,
+    EmgMagneticSample,
+    EmgSlotBinding,
+    LimbSide,
+    LimbSite,
+    check_emg_battery_capability,
+    decode_emg_battery,
+    decode_emg_imu_sample,
+    decode_emg_imu_status,
+    decode_emg_magnetic,
+    scan_emg_dongle,
 )
 from .maintenance import (
     MaintenanceExportedRecord,
@@ -134,19 +155,37 @@ __all__ = [
     "UsbRateReport",
     "UsbStreamPilotReport",
     "DongleInfo",
+    "DualEmgRigConfig",
+    "EmgBatteryStatus",
+    "EmgBatteryView",
+    "EmgConfig",
+    "EmgDongleBoardInfo",
+    "EmgImuSample",
+    "EmgImuStatus",
+    "EmgImuView",
+    "EmgMagneticSample",
+    "EmgSlotBinding",
     "FrontendConfig",
     "ImpedanceResult",
     "ImpedanceScanResult",
+    "LimbSide",
+    "LimbSite",
     "PartialReadError",
     "SampleBatch",
     "Snapshot",
     "Stm32Config",
     "TriggerEvent",
     "TriggerTiming",
+    "check_emg_battery_capability",
     "decode_band_imu_packets",
     "decode_band_imu_status",
+    "decode_emg_battery",
+    "decode_emg_imu_sample",
+    "decode_emg_imu_status",
+    "decode_emg_magnetic",
     "decode_frames",
     "decode_triggers",
+    "scan_emg_dongle",
 ]
 
 
@@ -167,7 +206,14 @@ class Board:
     @classmethod
     def connect(
         cls,
-        device: str | DeviceInfo | DongleInfo | DongleBoardInfo,
+        device: (
+            str
+            | DeviceInfo
+            | DongleInfo
+            | DongleBoardInfo
+            | EmgDongleBoardInfo
+            | EmgSlotBinding
+        ),
         *,
         timeout: float = 15.0,
         device_type: DeviceTypeLike | None = None,
@@ -181,22 +227,36 @@ class Board:
             if requested is not None and requested != DeviceType.EEG32:
                 raise ValueError("device_type conflicts with discovered ESB dongle")
             kind = DeviceType.EEG32
+        elif isinstance(device, (EmgDongleBoardInfo, EmgSlotBinding)):
+            if requested is not None and requested != DeviceType.EMG8:
+                raise ValueError("device_type conflicts with EMG Dongle target")
+            kind = DeviceType.EMG8
         else:
             kind = requested or DeviceType.EEG8
         endpoint = (
             device.endpoint
-            if isinstance(device, (DeviceInfo, DongleInfo, DongleBoardInfo))
+            if isinstance(
+                device,
+                (
+                    DeviceInfo,
+                    DongleInfo,
+                    DongleBoardInfo,
+                    EmgDongleBoardInfo,
+                    EmgSlotBinding,
+                ),
+            )
             else device
         )
         if not isinstance(endpoint, str):
             raise TypeError(
-                "device must be an endpoint string, DeviceInfo, DongleInfo, or DongleBoardInfo"
+                "device must be an endpoint string, DeviceInfo, DongleInfo, DongleBoardInfo, EmgDongleBoardInfo, or EmgSlotBinding"
             )
         timeout = _timeout(timeout)
         native = _native.NativeDevice.connect(endpoint, timeout, kind)
         return cls(native, kind)
 
     list_dongles = staticmethod(inspection.list_dongles)
+    scan_emg_dongle = staticmethod(emg.scan_emg_dongle)
     inspect_usb = staticmethod(inspection.inspect_usb)
     set_usb_rate_pilot = staticmethod(rate_pilot.set_usb_rate_pilot)
     inspect_radio = staticmethod(inspection.inspect_radio)
@@ -222,14 +282,17 @@ class Board:
                 if value["metadata"]
                 else None
             )
-            value["config"] = (
-                (
-                    Stm32Config
-                    if self._device_type == DeviceType.EEG32
+            config_cls = (
+                Stm32Config
+                if self._device_type == DeviceType.EEG32
+                else (
+                    EmgConfig
+                    if self._device_type == DeviceType.EMG8
                     else FrontendConfig
-                )._from_wire(value["config"])
-                if value["config"]
-                else None
+                )
+            )
+            value["config"] = (
+                config_cls._from_wire(value["config"]) if value["config"] else None
             )
             return Snapshot(**value)
 
@@ -237,7 +300,7 @@ class Board:
     def info(self) -> DeviceMetadata | None:
         return self.snapshot.metadata
 
-    def get_config(self) -> FrontendConfig | Stm32Config:
+    def get_config(self) -> FrontendConfig | Stm32Config | EmgConfig:
         """Return the SDK's last confirmed hardware configuration."""
         config = self.snapshot.config
         if config is None:
@@ -262,16 +325,73 @@ class Board:
             raise _native.DisconnectedError("board is closed")
 
     def configure(
-        self, config: FrontendConfig | Stm32Config, *, timeout: float = 3.0
+        self,
+        config: FrontendConfig | Stm32Config | EmgConfig,
+        *,
+        timeout: float = 3.0,
     ) -> None:
         expected = (
-            Stm32Config if self._device_type == DeviceType.EEG32 else FrontendConfig
+            Stm32Config
+            if self._device_type == DeviceType.EEG32
+            else (EmgConfig if self._device_type == DeviceType.EMG8 else FrontendConfig)
         )
         if not isinstance(config, expected):
             raise TypeError(f"config must be {expected.__name__}")
         with self._lock:
             self._ensure_open()
             self._device.configure(json.dumps(config._wire()), _timeout(timeout))
+
+    @property
+    def emg_battery(self) -> EmgBatteryView:
+        """Latest managed CH585F battery telemetry view (polled every 10 seconds)."""
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != DeviceType.EMG8:
+                raise _native.ConfigurationError("EMG battery telemetry requires EMG-8")
+            return EmgBatteryView._from_wire(
+                json.loads(self._device.emg_battery_json())
+            )
+
+    @property
+    def emg_imu(self) -> EmgImuView:
+        """Latest confirmed CH585F V3 IMU status and six-axis preview window."""
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != DeviceType.EMG8:
+                raise _native.ConfigurationError("EMG IMU telemetry requires EMG-8")
+            return EmgImuView._from_wire(json.loads(self._device.emg_imu_json()))
+
+    def refresh_emg_imu(self, *, timeout: float = 5.0) -> EmgImuView:
+        """Query the CH585F board's actual IMU state and wait until stable."""
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != DeviceType.EMG8:
+                raise _native.ConfigurationError("EMG IMU control requires EMG-8")
+            return EmgImuView._from_wire(
+                json.loads(self._device.refresh_emg_imu_json(_timeout(timeout)))
+            )
+
+    def set_emg_imu(self, enabled: bool, *, timeout: float = 5.0) -> EmgImuView:
+        """Enable or disable CH585F V3 six-axis IMU measurement and confirm state."""
+        if type(enabled) is not bool:
+            raise TypeError("enabled must be a bool")
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != DeviceType.EMG8:
+                raise _native.ConfigurationError("EMG IMU control requires EMG-8")
+            return EmgImuView._from_wire(
+                json.loads(self._device.set_emg_imu_json(enabled, _timeout(timeout)))
+            )
+
+    def read_emg_magnetic(self, *, timeout: float = 3.0) -> EmgMagneticSample:
+        """Read one idle MMC5603 three-axis magnetic sample while EMG is stopped."""
+        with self._lock:
+            self._ensure_open()
+            if self._device_type != DeviceType.EMG8:
+                raise _native.ConfigurationError("EMG magnetic reading requires EMG-8")
+            return EmgMagneticSample._from_wire(
+                json.loads(self._device.read_emg_magnetic_json(_timeout(timeout)))
+            )
 
     def start(self, *, timeout: float = 5.0) -> None:
         with self._lock:
@@ -360,6 +480,10 @@ class Board:
         is the explicit host A9 path. Use scan_impedance_esp32() to select a
         firmware-owned scan automatically when available.
         """
+        if self._device_type == DeviceType.EMG8:
+            raise _native.ConfigurationError(
+                "impedance measurement requires EEG-8 or EEG-32"
+            )
         backend = stm32 if self._device_type == DeviceType.EEG32 else esp32
         return backend.measure(
             self,
@@ -392,6 +516,8 @@ class Board:
         runs in ascending order after firmware restoration or after each
         host window. A failed firmware scan never starts an A9 measurement.
         """
+        if self._device_type == DeviceType.EMG8:
+            raise _native.ConfigurationError("ESP32 impedance scan requires EEG-8")
         return esp32.scan(
             self,
             mask=mask,

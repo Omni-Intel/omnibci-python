@@ -12,7 +12,13 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 INDEXES = {"testpypi": "https://test.pypi.org", "pypi": "https://pypi.org"}
-COUNTS = {"omnibci": 1, "omnibci-eeg8": 6, "omnibci-eeg32": 6, "omnibci-trigger": 6}
+COUNTS = {
+    "omnibci": 1,
+    "omnibci-eeg8": 6,
+    "omnibci-eeg32": 6,
+    "omnibci-emg8": 6,
+    "omnibci-trigger": 6,
+}
 
 
 def digest(manifest):
@@ -105,7 +111,7 @@ def verify(manifest, index, version, lookup=published, delays=(0, 5, 15, 30, 60,
             print(error)
             continue
         if not pending:
-            print(f"Verified all 19 wheels on {index}")
+            print(f"Verified all {sum(COUNTS.values())} wheels on {index}")
             return
         print(f"Waiting for {index}: {pending}")
     raise RuntimeError(f"Could not verify all wheels on {index}")

@@ -1,6 +1,5 @@
 //! Convert SDK sample batches and trigger events to Python wire data.
-use crate::error::TransportError;
-use omnibci_sdk::session::Samples;
+use crate::{error::TransportError, session_types::Samples};
 use pyo3::{
     prelude::*,
     types::{PyBytes, PyDict},
@@ -10,10 +9,10 @@ pub(crate) fn pack_samples<'py>(
     py: Python<'py>,
     samples: Samples,
     width: usize,
+    status_width: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let output = PyDict::new(py);
     let n = samples.frames.len();
-    let status_width = width / 8 * 3;
     let mut uv = Vec::with_capacity(n * width * 4);
     let mut counts = Vec::with_capacity(n * width * 4);
     let mut sequence = Vec::with_capacity(n * 4);

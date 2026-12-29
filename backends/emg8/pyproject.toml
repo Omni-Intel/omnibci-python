@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.15,<2"]
+build-backend = "maturin"
+
+[project]
+name = "omnibci-emg8"
+version = "0.4.0"
+description = "OmniBCI EMG-8 (CH585F + ADS1298) BLE and USB Dongle acquisition backend"
+readme = { text = "EMG-8 BLE and USB Dongle acquisition, battery/IMU telemetry, dual-limb rig validation and offline decoding. Install with `python -m pip install 'omnibci[emg8]'` and use the public `omnibci` API.", content-type = "text/markdown" }
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["omnibci==0.4.0"]
+
+[project.urls]
+Source = "https://github.com/Omni-Intel/omnibci-python"
+
+[tool.maturin]
+module-name = "_omnibci_emg8"
+features = ["pyo3/extension-module"]

@@ -27,9 +27,13 @@ class DeviceType(StrEnum):
 
     EEG8 = "eeg8"
     EEG32 = "eeg32"
+    EMG8 = "emg8"
 
 
-DeviceTypeLike = DeviceType | Literal["eeg8", "eeg32", "esp32", "stm32"]
+DeviceTypeLike = (
+    DeviceType
+    | Literal["eeg8", "eeg32", "emg8", "esp32", "stm32", "emg", "ch585", "emg-ch585"]
+)
 
 
 def _device_type(value: str) -> DeviceType:
@@ -38,7 +42,11 @@ def _device_type(value: str) -> DeviceType:
             return DeviceType.EEG8
         if value in ("eeg32", "stm32"):
             return DeviceType.EEG32
-    raise ValueError("device_type must be eeg8 or eeg32 (legacy: esp32 or stm32)")
+        if value in ("emg8", "emg", "ch585", "emg-ch585"):
+            return DeviceType.EMG8
+    raise ValueError(
+        "device_type must be eeg8, eeg32, or emg8 (legacy/aliases: esp32, stm32, emg)"
+    )
 
 
 @dataclass(frozen=True)
@@ -157,4 +165,61 @@ class Stm32Config:
             gains=tuple(value["gains"]),
             verified=value["verified"],
             sample_rate_hz=value.get("sample_rate_hz", 250),
+        )
+
+
+_EMG_MODES = ("normal", "shorted", "test")
+_EMG_FIXED_GAIN = 6
+
+
+@dataclass(frozen=True)
+class EmgConfig:
+    """Confirmed CH585F + ADS1298 8-channel EMG frontend settings (fixed gain 6)."""
+
+    mode: Literal["normal", "shorted", "test"] = "normal"
+    enabled_mask: int = 255
+    rld_enabled: bool = True
+    gains: tuple[int, ...] = (_EMG_FIXED_GAIN,) * 8
+    verified: bool = False
+    sample_rate_hz: Literal[250, 500, 1000, 2000] = 1000
+
+    def __post_init__(self) -> None:
+        if self.mode not in _EMG_MODES:
+            raise ValueError("mode must be 'normal', 'shorted', or 'test'")
+        if type(self.enabled_mask) is not int or not 1 <= self.enabled_mask <= 255:
+            raise ValueError("enabled_mask must be an integer in [1, 255]")
+        if type(self.rld_enabled) is not bool:
+            raise ValueError("rld_enabled must be a bool")
+        if type(self.sample_rate_hz) is not int or self.sample_rate_hz not in (
+            250,
+            500,
+            1000,
+            2000,
+        ):
+            raise ValueError("sample_rate_hz must be 250, 500, 1000, or 2000")
+        gains = tuple(self.gains)
+        if len(gains) != 8 or any(
+            type(g) is not int or g != _EMG_FIXED_GAIN for g in gains
+        ):
+            raise ValueError("EMG-8CH uses a fixed ADS1298 gain of 6 on all 8 channels")
+        object.__setattr__(self, "gains", gains)
+
+    def _wire(self) -> dict:
+        return dict(
+            mode=_EMG_MODES.index(self.mode),
+            enabled_mask=self.enabled_mask,
+            rld_enabled=self.rld_enabled,
+            gains=self.gains,
+            sample_rate_hz=self.sample_rate_hz,
+        )
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> EmgConfig:
+        return cls(
+            mode=_EMG_MODES[value["mode"]],
+            enabled_mask=value["enabled_mask"],
+            rld_enabled=bool(value["rld_enabled"]),
+            gains=tuple(value.get("gains", (_EMG_FIXED_GAIN,) * 8)),
+            verified=bool(value["verified"]),
+            sample_rate_hz=value.get("sample_rate_hz", 1000),
         )

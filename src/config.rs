@@ -1,7 +1,7 @@
 //! Validate Python configuration payloads before passing them to the SDK.
+use crate::session_types::Error;
 #[cfg(feature = "eeg8")]
 use omnibci_sdk::protocol::FrontendConfig;
-use omnibci_sdk::session::Error;
 #[cfg(feature = "eeg8")]
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyInt};
 use serde::Deserialize;
@@ -64,6 +64,7 @@ impl From<Config> for FrontendConfig {
     }
 }
 
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
 fn default_sample_rate_hz() -> u16 {
     250
 }
@@ -109,6 +110,43 @@ pub(crate) fn esp32_config(json: &str) -> Result<(FrontendConfig, usize), Error>
 pub(crate) fn stm32_config(json: &str) -> Result<omnibci_sdk::stm32::Configuration, Error> {
     serde_json::from_str::<Stm32Config>(json)
         .map(Into::into)
+        .map_err(|e| Error::InvalidConfig(e.to_string()))
+}
+
+#[cfg(feature = "emg8")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmgConfigWire {
+    mode: u8,
+    enabled_mask: u8,
+    rld_enabled: bool,
+    gains: [u8; 8],
+    #[serde(default = "default_emg_sample_rate_hz")]
+    sample_rate_hz: u16,
+}
+
+#[cfg(feature = "emg8")]
+fn default_emg_sample_rate_hz() -> u16 {
+    1000
+}
+
+#[cfg(feature = "emg8")]
+pub(crate) fn emg_config(json: &str) -> Result<crate::emg_sdk::frontend::Settings, Error> {
+    use crate::emg_sdk::frontend::{FIXED_GAIN, InputMode, Settings};
+    let c: EmgConfigWire =
+        serde_json::from_str(json).map_err(|e| Error::InvalidConfig(e.to_string()))?;
+    if !matches!(c.sample_rate_hz, 250 | 500 | 1000 | 2000) {
+        return Err(Error::InvalidConfig(
+            "EMG sample_rate_hz must be 250, 500, 1000, or 2000".into(),
+        ));
+    }
+    if c.gains != [FIXED_GAIN; 8] {
+        return Err(Error::InvalidConfig(
+            "CH585F ADS1298 uses a fixed gain of 6 on all 8 channels".into(),
+        ));
+    }
+    let mode = InputMode::try_from(c.mode).map_err(|e| Error::InvalidConfig(e.to_string()))?;
+    Settings::new(mode, c.enabled_mask, c.rld_enabled)
         .map_err(|e| Error::InvalidConfig(e.to_string()))
 }
 

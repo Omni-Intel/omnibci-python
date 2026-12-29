@@ -21,18 +21,23 @@ pub(crate) fn inspect_usb_json(
         ));
     }
     let timeout = crate::duration(timeout)?;
-    #[cfg(not(sdk_usb_inspection))]
+    #[cfg(not(all(sdk_usb_inspection, any(feature = "eeg8", feature = "eeg32"))))]
     {
         let _ = (py, timeout);
+        #[cfg(not(any(feature = "eeg8", feature = "eeg32")))]
+        return Err(PyValueError::new_err(
+            "USB family does not match the installed backend",
+        ));
+        #[cfg(any(feature = "eeg8", feature = "eeg32"))]
         Err(pyo3::exceptions::PyNotImplementedError::new_err(
             "the linked OmniBCI SDK does not provide read-only USB inspection",
         ))
     }
-    #[cfg(sdk_usb_inspection)]
+    #[cfg(all(sdk_usb_inspection, any(feature = "eeg8", feature = "eeg32")))]
     py.detach(move || inspect(&port, &family, &features, timeout))
 }
 
-#[cfg(sdk_usb_inspection)]
+#[cfg(all(sdk_usb_inspection, any(feature = "eeg8", feature = "eeg32")))]
 fn inspect(
     port: &str,
     family: &str,

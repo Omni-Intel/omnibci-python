@@ -1,8 +1,9 @@
 //! Enumeration and discovery entry points for the Python extension.
 #[cfg(feature = "eeg32")]
 use crate::esb;
-use crate::{duration, error::map_error};
-use omnibci_sdk::session::{self, Error};
+use crate::{duration, error::map_error, session_types::Error};
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+use omnibci_sdk::session;
 use pyo3::prelude::*;
 
 #[pyfunction]
@@ -24,6 +25,8 @@ pub(crate) fn discover_ble_json(
             "eeg8" => session::discover_ble(timeout),
             #[cfg(feature = "eeg32")]
             "eeg32" => session::discover_stm32_ble(timeout),
+            #[cfg(feature = "emg8")]
+            "emg8" => crate::emg_sdk::discover_ble(timeout),
             _ => Err(Error::InvalidConfig(
                 "device_type does not match the installed backend".into(),
             )),

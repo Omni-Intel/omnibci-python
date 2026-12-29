@@ -57,6 +57,14 @@ __all__ = [
     "evaluate_odmp_boot_report_json",
     "decode_frames",
     "decode_triggers_json",
+    "scan_emg_dongle_json",
+    "decode_emg_battery_json",
+    "check_emg_battery_capability",
+    "decode_emg_imu_status_json",
+    "decode_emg_imu_sample_json",
+    "decode_emg_magnetic_json",
+    "validate_dual_emg_rig_json",
+    "swap_dual_emg_rig_json",
 ]
 
 # Build contract for the core; every loaded extension must agree.
@@ -66,9 +74,10 @@ SDK_REVISION = "63b1ea427d43f61bd9e97e7df05079f4e702a045"
 _MODULES = {
     "eeg8": "_omnibci_eeg8",
     "eeg32": "_omnibci_eeg32",
+    "emg8": "_omnibci_emg8",
     "trigger": "_omnibci_trigger",
 }
-_SHARED_BACKENDS = ("eeg8", "eeg32")
+_SHARED_BACKENDS = ("eeg8", "eeg32", "emg8")
 
 
 def has_backend(name: str) -> bool:
@@ -118,7 +127,7 @@ def _load_shared() -> ModuleType:
             return _load(name)
     raise BackendNotInstalledError(
         f"An acquisition backend is not installed. Run: python -m pip install "
-        f'"omnibci[eeg8]=={__version__}" or "omnibci[eeg32]=={__version__}"'
+        f'"omnibci[eeg8]=={__version__}", "omnibci[eeg32]=={__version__}", or "omnibci[emg8]=={__version__}"'
     )
 
 
@@ -387,6 +396,38 @@ def decode_frames(data: bytes, gains, device_type: str = "eeg8") -> dict:
 
 def decode_triggers_json(data: bytes) -> str:
     return _load("eeg32").decode_triggers_json(data)
+
+
+def scan_emg_dongle_json(port: str, timeout: float) -> str:
+    return _load("emg8").scan_emg_dongle_json(port, timeout)
+
+
+def decode_emg_battery_json(reply: bytes) -> str:
+    return _load("emg8").decode_emg_battery_json(reply)
+
+
+def check_emg_battery_capability(firmware: str, protocol: str, dongle: bool) -> None:
+    _load("emg8").check_emg_battery_capability(firmware, protocol, dongle)
+
+
+def decode_emg_imu_status_json(command: int, reply: bytes) -> str:
+    return _load("emg8").decode_emg_imu_status_json(command, reply)
+
+
+def decode_emg_imu_sample_json(packet: bytes) -> str:
+    return _load("emg8").decode_emg_imu_sample_json(packet)
+
+
+def decode_emg_magnetic_json(reply: bytes) -> str:
+    return _load("emg8").decode_emg_magnetic_json(reply)
+
+
+def validate_dual_emg_rig_json(json_str: str) -> None:
+    _load("emg8").validate_dual_emg_rig_json(json_str)
+
+
+def swap_dual_emg_rig_json(json_str: str) -> str:
+    return _load("emg8").swap_dual_emg_rig_json(json_str)
 
 
 class NativeTriggerController:
