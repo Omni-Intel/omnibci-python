@@ -112,7 +112,7 @@ ESP32 自动阻抗扫描
 建议使用 :py:meth:`omnibci.Board.scan_impedance_esp32`。SDK 根据当前连接选择路径。
 
 * 8CH legacy 和 EEG-8-V1 从 V0.26.3 起支持板端扫描。SDK 核验设备身份后发送只读 ``STATUS`` 查询。USB 还需要设备声明 ``board=legacy`` 或 ``board=v1``。探测成功后仅支持 SRB1，使用 SRB2 会抛出 :py:exc:`omnibci.ConfigurationError`。
-* EEG-8-V2 的板端扫描支持 SRB1 和 SRB2。固件扫描所有已启用通道，返回值仅包含请求的通道。
+* EEG-8-V2 的板端扫描支持 SRB1 和 SRB2（含 V2.02 扩展 B2 幅值解码及固件 3.x ODCP 扫描）。固件扫描所有已启用通道，返回值仅包含请求的通道。
 * 旧固件（包括 ``dual-stack_v0.25.4`` 和 V0.26.0 至 V0.26.2）、身份不明或未能确认支持的设备使用主机逐通道扫描。每次只为一个通道开启 ``0xA9`` 激励，避免共用 SRB1 时多路同时激励抬高读数。主机在每个通道测完后关闭激励并恢复 BIAS。
 
 一旦发送 ``ENTER``，扫描失败会抛出异常，不会再尝试 A9。只有确认激励已关闭且原配置已恢复后才会返回结果。
@@ -131,7 +131,7 @@ ESP32 自动阻抗扫描
 ~~~~~~~~
 
 两条路径都返回 :py:class:`omnibci.ImpedanceScanResult`。默认串联电阻补偿为 SRB1 9.98 kΩ、SRB2 4.40 kΩ。
-设备报告开路、读数达到开路阈值（默认 300 kΩ）、满量程削顶或缺少有效载波时，``open_mask`` 对应位置 1，``values_kohm`` 中对应的值为 ``None``。
+设备报告开路、读数达到开路阈值（默认 300 kΩ）、满量程削顶、固件报告未测（``unmeasured_mask``）或缺少有效载波时，``open_mask`` 对应位置 1，``values_kohm`` 中对应的值为 ``None``。有效零值（``0.0`` kΩ）会正常保留，不会被误判为开路或 ``None``。
 ``raw_values_kohm`` 只保留实际可用的阈值判断前读数。
 
 .. code-block:: python
@@ -144,7 +144,11 @@ ESP32 自动阻抗扫描
                f"CH{ch}:", "未接" if is_open else f"{val:.1f} kOhm"
            ),
        )
-       print(f"open_mask=0x{result.open_mask:02X}")
+       print(
+           f"open_mask=0x{result.open_mask:02X} "
+           f"clipped_mask=0x{result.clipped_mask:02X} "
+           f"unmeasured_mask=0x{result.unmeasured_mask:02X}"
+       )
 
 ``examples/impedance.py`` 默认执行自动扫描。传入 ``--rounds 0`` 可持续扫描至按下 Ctrl+C。
 传入 ``--no-auto-scan`` 则显式调用 ``measure_impedance()``。

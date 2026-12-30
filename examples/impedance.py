@@ -97,7 +97,8 @@ def main() -> None:
                     )
                     print(
                         f"mask: 0x{result.mask:02X}, series: {result.series_kohm:.2f} kOhm, "
-                        f"open: 0x{result.open_mask:02X}, clipped: 0x{result.clipped_mask:02X}"
+                        f"open: 0x{result.open_mask:02X}, clipped: 0x{result.clipped_mask:02X}, "
+                        f"unmeasured: 0x{result.unmeasured_mask:02X}"
                     )
             except KeyboardInterrupt:
                 print("\nAuto-scan stopped by user.")

@@ -1,6 +1,6 @@
 [package]
 name = "omnibci-trigger"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 publish = false
 description = "OmniBCI serial trigger controller backend"

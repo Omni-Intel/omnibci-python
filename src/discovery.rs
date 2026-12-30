@@ -36,6 +36,8 @@ pub(crate) fn discover_ble_json(
                 "id": device.key,
                 "name": device.name,
                 "address": device.address,
+                "peripheral_uuid": device.ble_peripheral_uuid(),
+                "display_address": device.display_address(),
                 "rssi_dbm": device.rssi_dbm,
             })
         })

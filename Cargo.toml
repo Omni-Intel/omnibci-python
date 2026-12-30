@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "omnibci-python"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 publish = false
 include = ["/build.rs", "/src/**/*.rs", "/Cargo.toml"]
@@ -20,7 +20,7 @@ eeg32 = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/e73-ble", "dep:serde", "dep
 trigger = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/trigger"]
 
 [dependencies]
-omnibci-sdk = { path = "sdk", version = "0.5.7", default-features = false, optional = true }
+omnibci-sdk = { path = "sdk", version = "0.6.1", default-features = false, optional = true }
 pyo3 = { version = "0.29.2", optional = true, features = ["abi3-py311"] }
 serde = { version = "1", optional = true, features = ["derive"] }
 serde_json = { version = "1", optional = true }

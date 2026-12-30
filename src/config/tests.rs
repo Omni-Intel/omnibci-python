@@ -66,3 +66,22 @@ fn metadata_json_keeps_legacy_fields_and_exposes_components() {
     assert_eq!(value["stm32"]["protocol"], "EEG V3 路 Control V1");
     assert!(value["e73"].is_null());
 }
+
+#[cfg(feature = "eeg8")]
+#[test]
+fn native_esp32_configuration_supports_2000_hz() {
+    for rate in [250u16, 500, 1000, 2000] {
+        let json = serde_json::json!({
+            "reference": 0,
+            "mode": 0,
+            "enabled_mask": 255,
+            "bias_mask": 255,
+            "srb2_mask": 0,
+            "gains": vec![24; 8],
+            "sample_rate_hz": rate,
+        })
+        .to_string();
+        let (_config, parsed_rate) = esp32_config(&json).expect("valid ESP32 config");
+        assert_eq!(parsed_rate, usize::from(rate));
+    }
+}

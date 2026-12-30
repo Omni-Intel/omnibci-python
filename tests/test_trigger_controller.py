@@ -7,9 +7,13 @@ from omnibci import TriggerController, _native
 
 
 class Port:
-    def __init__(self):
+    def __init__(self, baud_rate=10_000):
         self.open = True
         self.sent = []
+        self._baud_rate = baud_rate
+
+    def baud_rate(self):
+        return self._baud_rate
 
     def send(self, code):
         if not self.open:
@@ -28,13 +32,14 @@ def test_trigger_context_and_codes(monkeypatch):
 
     class Factory:
         @staticmethod
-        def connect(name, timeout):
-            assert (name, timeout) == ("COM_TEST", 1.0)
+        def connect(name, timeout, baud_rate=10_000):
+            assert (name, timeout, baud_rate) == ("COM_TEST", 1.0, 10_000)
             return port
 
     monkeypatch.setattr(_native, "NativeTriggerController", Factory)
     with TriggerController.connect("COM_TEST") as controller:
         assert controller.is_open
+        assert controller.baud_rate == 10_000
         for code in (0, 7, 7, 255):
             controller.send(code)
         for bad in (-1, 256, True, 1.5, "7", None):
@@ -47,12 +52,33 @@ def test_trigger_context_and_codes(monkeypatch):
         controller.send(1)
 
 
+def test_trigger_custom_baud_rate_and_validation(monkeypatch):
+    seen = []
+
+    class Factory:
+        @staticmethod
+        def connect(name, timeout, baud_rate=10_000):
+            seen.append((name, timeout, baud_rate))
+            return Port(baud_rate)
+
+    monkeypatch.setattr(_native, "NativeTriggerController", Factory)
+    with TriggerController.connect(
+        "COM_V1", baud_rate=TriggerController.EEG8_V1_BAUD_RATE
+    ) as controller:
+        assert controller.baud_rate == 1_200
+    assert seen == [("COM_V1", 1.0, 1_200)]
+
+    for bad in (0, -1, True, False, 1200.0, "1200"):
+        with pytest.raises(ValueError, match="baud_rate"):
+            TriggerController("COM_V1", baud_rate=bad)
+
+
 def test_trigger_exception_releases_port(monkeypatch):
     port = Port()
 
     class Factory:
         @staticmethod
-        def connect(name, timeout):
+        def connect(name, timeout, baud_rate=10_000):
             return port
 
     monkeypatch.setattr(_native, "NativeTriggerController", Factory)

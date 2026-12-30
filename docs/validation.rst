@@ -3,6 +3,14 @@
 
 以下结果仅适用于列出的构建、设备和链路。未列出的组合需要单独验证。
 
+0.5.0 / SDK 0.6.1 兼容性与验证状态
+----------------------------------
+
+0.5.0 将底层 Rust SDK 子模块升级至 ``0.6.1``（``2d815deee8029e26843a583b4406c66606439e8f``），同步支持 EEG-8 统一固件 3.x（ODDP/ODCP 2.0、EEG-8-V2 USB 2000 Hz、BLE V6 及硬件触发事件）、EEG-32-V1.2 与 H563 ODDP/ODCP 2.0（32.11.0）/ E73 0.10.0 / ESB Dongle 0.4.0、``Board.capabilities`` / ``Board.session_status`` / ``Board.enable_triggers()``、BLE ``display_address`` / ``peripheral_uuid``、``ImpedanceScanResult.unmeasured_mask`` 与 ``TriggerController(..., baud_rate=...)``。
+
+* **自动化验证**：以 Rust 工作区测试、严格 Clippy、Ruff、Sphinx ``-n -W`` 及非硬件 Python 回归测试（含真实 EEG-8 BLE V6 与 USB 48 字节触发帧解码测试）为准。
+* **实机验证状态**：历史记录（见下方各节）仅对应各自列出的旧版本，不自动覆盖 0.5.0 / SDK 0.6.1 的实机台架验收；0.5.0 的实机验证结果将在完成硬件台架测试后另行记录。
+
 0.4.0 分包验证
 --------------
 

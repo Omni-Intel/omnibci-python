@@ -33,7 +33,7 @@ def test_native_decode_signed_values_scaling_and_ownership():
         retained.setflags(write=True)
 
 
-@pytest.mark.parametrize("rate", [250, 500, 1000])
+@pytest.mark.parametrize("rate", [250, 500, 1000, 2000])
 def test_esp32_rate_roundtrip_and_decode(rate):
     config = o.FrontendConfig(sample_rate_hz=rate)
     assert o.FrontendConfig._from_wire({**config._wire(), "verified": False}) == config
@@ -42,7 +42,7 @@ def test_esp32_rate_roundtrip_and_decode(rate):
     assert batch.sample_indices.tolist() == [0, 2]
 
 
-@pytest.mark.parametrize("rate", [0, True, 250.0, 2000])
+@pytest.mark.parametrize("rate", [0, True, 250.0, 4000])
 def test_esp32_invalid_rate(rate):
     with pytest.raises(ValueError, match="sample_rate_hz"):
         o.FrontendConfig(sample_rate_hz=rate)

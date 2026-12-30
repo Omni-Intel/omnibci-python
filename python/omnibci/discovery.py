@@ -49,7 +49,15 @@ def discover(
         ]
     if transport == "ble":
         return [
-            DeviceInfo(transport="ble", device_type=device_type, **item)
+            DeviceInfo(
+                id=item["id"],
+                name=item["name"],
+                transport="ble",
+                address=item["address"],
+                rssi_dbm=item.get("rssi_dbm"),
+                device_type=device_type,
+                peripheral_uuid=item.get("peripheral_uuid"),
+            )
             for item in json.loads(_native.discover_ble_json(timeout, device_type))
         ]
     if transport == "esb":

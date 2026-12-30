@@ -1,16 +1,19 @@
 硬件触发接收与发送
 ==================
 
-接收与离线解码只需 ``omnibci[eeg32]``。如需同时控制独立发送板，请安装 ``omnibci[eeg32,trigger]``。
+接收与离线解码按采集板选择 ``omnibci[eeg8]``（EEG-8 固件 3.x）或 ``omnibci[eeg32]``（EEG-32）。如需同时控制独立发送板，请额外安装 ``omnibci[trigger]``（例如 ``omnibci[eeg32,trigger]`` 或 ``omnibci[eeg8,trigger]``）。
 
-STM32 采集可使用板端 Data CDC、E73 BLE 或 ESB USB Dongle，连接要求见 :doc:`stm32`。
+EEG-32 采集可使用板端 Data CDC、E73 BLE 或 ESB USB Dongle，连接要求见 :doc:`stm32`；EEG-8 固件 3.x 可通过 USB CDC 或 BLE V6 接收硬件触发事件（EEG-8-V0 无硬件触发输入）。
 外部发送板的串口由 :py:class:`omnibci.TriggerController` 独立持有，
 与采集板的 Data CDC、DFU CDC 均不是同一个端口。安装入口见 :doc:`installation`。
+
+* **波特率匹配**：EEG-32 与 EEG-8-V2 使用默认 10000 baud（``TriggerController.DEFAULT_BAUD_RATE``）；EEG-8-V1 使用 1200 baud（``TriggerController.EEG8_V1_BAUD_RATE`` / ``ESP32_8CH_BAUD_RATE``），连接时需显式传入 ``baud_rate=1200``；EEG-8-V0 无触发输入。
 
 事件、样本与源时间
 ------------------
 
-:py:meth:`omnibci.Board.read_triggers` 不等待新事件，取走当前已排队的 STM32
+:py:meth:`omnibci.Board.enable_triggers` 用于启用或禁用硬件触发事件上报（EEG-8 固件 3.x 支持 ``True`` / ``False``，EEG-32 须在 ``ready`` 状态下调用且仅支持 ``True``）。
+:py:meth:`omnibci.Board.read_triggers` 不等待新事件，取走当前已排队的 EEG-8 或 EEG-32
 事件。每个不可变 :py:class:`omnibci.TriggerEvent` 包含采集代数 generation、
 事件码 code、锚点 sequence、旧毫秒 source_timestamp_ms 和可选 timing。
 :py:class:`omnibci.TriggerTiming` 保留 uint64 trigger_timestamp_us 和
@@ -49,7 +52,7 @@ EEG 与事件队列独立，采集中必须持续消费两者。事件队列容�
 溢出使采集故障，已保留事件仍可排空，之后的空事件读取报告
 :py:exc:`omnibci.BufferOverflowError`。STOP 保留尾事件，成功 START 清空
 上一代事件。关闭或再次开始前，应排空所需尾部 EEG 和事件。
-ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`。
+EEG-8 固件 3.x 与 EEG-32 均支持 :py:meth:`omnibci.Board.read_triggers`。
 
 ``read_triggers()`` 仍受 Board 操作锁约束；它不等待新事件，但不能抢占正在
 执行的 read。避免用长时间、大样本数的阻塞读取妨碍事件消费。
@@ -96,16 +99,18 @@ ESP32 硬件事件轮询报告 :py:exc:`omnibci.ConfigurationError`。
        print(event.generation, event.code, event.sequence, event.timing)
 
 发送端接受 Python int 的 0～255（含 0、重复码），拒绝 bool 等其他类型。
-协议为 10000 baud、8N1 的 A5/code/complement，发送或 flush 失败后串口关闭。
+协议为 8N1 的 A5/code/complement，默认 10000 baud（EEG-32 与 EEG-8-V2），EEG-8-V1 传 ``baud_rate=1200``；发送或 flush 失败后串口关闭。
 with 退出会释放端口，重试需重新连接。不要用发送调用时间替代设备源时间。
 使用 BLE 或 ESB 时，按 :doc:`stm32` 的发现与连接方式替换采集端，发送板仍使用自己的串口。
 
 离线解码
 --------
 
-:py:func:`omnibci.decode_triggers` 解码完整 STM32 原始协议缓冲区，返回
-generation=0 的事件。每次创建独立解析器；CRC 错误和末尾半包不返回，
-半包不跨调用保留。不能直接传入带 BLE 信封的通知；实时采集使用 Board。
+:py:func:`omnibci.decode_triggers` 解码完整原始协议缓冲区，返回 generation=0 的事件。
+支持 EEG-32（默认 ``device_type="eeg32"``）以及 EEG-8 固件 3.x 串口 48 字节触发帧
+（``device_type="eeg8", transport="serial"``）和 BLE V6 含硬件事件后缀的数据块
+（``device_type="eeg8", transport="ble"``）。
+每次创建独立解析器；CRC 错误和末尾半包不返回，半包不跨调用保留。实时采集使用 Board。
 
 验证基线与限制
 --------------

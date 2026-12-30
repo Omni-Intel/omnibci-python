@@ -52,11 +52,15 @@ from .models import (
     DongleCandidate,
     DongleInfo,
     EligibilityInfo,
+    Esp32Capabilities,
+    Esp32ImpedanceCapability,
+    Esp32SessionStatus,
     FeatureInfo,
     ImpedanceResult,
     ImpedanceScanResult,
     RadioInspection,
     Snapshot,
+    Stm32Capabilities,
     TargetInspection,
     TriggerEvent,
     TriggerTiming,
@@ -103,6 +107,9 @@ __all__ = [
     "DongleBoardInfo",
     "DongleCandidate",
     "EligibilityInfo",
+    "Esp32Capabilities",
+    "Esp32ImpedanceCapability",
+    "Esp32SessionStatus",
     "FeatureInfo",
     "HealthInfo",
     "MaintenanceExportedRecord",
@@ -140,6 +147,7 @@ __all__ = [
     "PartialReadError",
     "SampleBatch",
     "Snapshot",
+    "Stm32Capabilities",
     "Stm32Config",
     "TriggerEvent",
     "TriggerTiming",
@@ -237,6 +245,33 @@ class Board:
     def info(self) -> DeviceMetadata | None:
         return self.snapshot.metadata
 
+    @property
+    def capabilities(self) -> Esp32Capabilities | Stm32Capabilities | None:
+        with self._lock:
+            self._ensure_open()
+            value = json.loads(self._device.capabilities_json())
+            if value is None:
+                return None
+            if self._device_type == DeviceType.EEG32:
+                return Stm32Capabilities._from_wire(value)
+            return Esp32Capabilities._from_wire(value)
+
+    @property
+    def session_status(self) -> Esp32SessionStatus | None:
+        with self._lock:
+            self._ensure_open()
+            value = json.loads(self._device.status_json())
+            if value is None:
+                return None
+            return Esp32SessionStatus._from_wire(value)
+
+    def enable_triggers(self, enabled: bool = True) -> None:
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a bool")
+        with self._lock:
+            self._ensure_open()
+            self._device.enable_triggers(enabled)
+
     def get_config(self) -> FrontendConfig | Stm32Config:
         """Return the SDK's last confirmed hardware configuration."""
         config = self.snapshot.config
@@ -262,7 +297,7 @@ class Board:
             raise _native.DisconnectedError("board is closed")
 
     def configure(
-        self, config: FrontendConfig | Stm32Config, *, timeout: float = 3.0
+        self, config: FrontendConfig | Stm32Config, *, timeout: float = 12.0
     ) -> None:
         expected = (
             Stm32Config if self._device_type == DeviceType.EEG32 else FrontendConfig
@@ -280,17 +315,13 @@ class Board:
             self._clear_pending()
 
     def read_triggers(self) -> tuple[TriggerEvent, ...]:
-        """Drain currently available STM32 events independently of EEG reads.
+        """Drain currently available hardware trigger events independently of EEG reads.
 
         Nonblocking. Call regularly; a 16384-event queue reports overflow.
         Stop preserves queued events; a successful new start clears them.
         """
         with self._lock:
             self._ensure_open()
-            if self._device_type != DeviceType.EEG32:
-                raise _native.ConfigurationError(
-                    "hardware trigger polling requires EEG-32"
-                )
             return _trigger_events(json.loads(self._device.read_triggers_json()))
 
     def stop(self, *, timeout: float = 5.0) -> None:

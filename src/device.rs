@@ -1,9 +1,12 @@
 //! Python ownership and GIL boundaries for managed SDK sessions.
-#[cfg(feature = "eeg8")]
-use crate::config::{esp32_config, esp32_mask};
 use crate::{config::metadata_json, duration, error::map_error, samples::pack_samples};
 #[cfg(feature = "eeg32")]
 use crate::{config::stm32_config, esb, samples::triggers_json};
+#[cfg(feature = "eeg8")]
+use crate::{
+    config::{esp32_config, esp32_mask},
+    samples::trigger_batches_json,
+};
 #[cfg(feature = "eeg8")]
 use omnibci_sdk::session::Device;
 #[cfg(feature = "eeg32")]
@@ -88,6 +91,89 @@ impl Backend {
             Self::Stm32(d) => d.configure(stm32_config(json)?, timeout),
         }
     }
+    fn capabilities_json(&self) -> String {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => {
+                let caps = d.capabilities();
+                let board = format!("{:?}", caps.board).to_lowercase();
+                serde_json::json!({
+                    "board": board,
+                    "board_id": caps.board_id,
+                    "uid": caps.uid,
+                    "protocol_mode": caps.protocol_mode,
+                    "writable": caps.writable,
+                    "channels": caps.channels,
+                    "sample_rates": caps.sample_rates,
+                    "gains": caps.gains,
+                    "per_channel_gain": caps.per_channel_gain,
+                    "srb2_supported": caps.srb2_supported,
+                    "input_modes": caps.input_modes,
+                    "bias_modes": caps.bias_modes,
+                    "live_loff": caps.live_loff,
+                    "impedance": caps.impedance,
+                    "trigger_input": caps.trigger_input,
+                    "trigger_usb": caps.trigger_usb,
+                    "trigger_ble": caps.trigger_ble,
+                    "ble_codecs": caps.ble_codecs,
+                    "ble_format_eeg": caps.ble_format(false),
+                    "ble_format_triggers": caps.ble_format(true),
+                })
+                .to_string()
+            }
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => match d.capabilities() {
+                None => "null".to_string(),
+                Some(c) => {
+                    let route = match c.route {
+                        omnibci_sdk::protocol::oddp::Route::Usb => "usb",
+                        omnibci_sdk::protocol::oddp::Route::E73Ble
+                        | omnibci_sdk::protocol::oddp::Route::IntegratedBle => "ble",
+                        omnibci_sdk::protocol::oddp::Route::Esb => "esb",
+                        _ => "other",
+                    };
+                    serde_json::json!({
+                        "route": route,
+                        "table_revisions": c.table_revisions,
+                        "sample_rates": c.sample_rates,
+                        "impedance_scan": c.impedance_scan,
+                        "impedance_continuous": c.impedance_continuous,
+                        "live_loff": c.live_loff,
+                        "battery_voltage": c.battery_voltage,
+                        "sd_status": c.sd_status,
+                        "sd_control": c.sd_control,
+                    })
+                    .to_string()
+                }
+            },
+        }
+    }
+    fn status_json(&self) -> String {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => serde_json::json!(d.get_status()).to_string(),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(_) => "null".to_string(),
+        }
+    }
+    fn enable_triggers(&mut self, enabled: bool) -> Result<(), Error> {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.enable_trigger_events(enabled),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => {
+                if !enabled {
+                    return Err(Error::InvalidConfig(
+                        "EEG-32 hardware trigger events are always enabled".into(),
+                    ));
+                }
+                if d.snapshot().state != omnibci_sdk::session::State::Ready {
+                    return Err(Error::InvalidState);
+                }
+                Ok(())
+            }
+        }
+    }
     fn snapshot_json(&self) -> String {
         match self {
             #[cfg(feature = "eeg32")]
@@ -152,7 +238,7 @@ impl Backend {
 }
 
 #[cfg(feature = "eeg8")]
-type Esp32ImpedanceScan = (Vec<Option<f64>>, u32, u32);
+type Esp32ImpedanceScan = (Vec<Option<f64>>, u32, u32, u32);
 #[pyclass(frozen, module = "omnibci._native")]
 pub(crate) struct NativeDevice {
     device: Mutex<Option<Backend>>,
@@ -262,8 +348,9 @@ impl NativeDevice {
                 .map(|scan| {
                     (
                         scan.values_kohm[..omnibci_sdk::ADS_CHANNELS].to_vec(),
-                        scan.open_mask | scan.unmeasured_mask,
+                        scan.open_mask,
                         scan.clipped_mask,
+                        scan.unmeasured_mask,
                     )
                 })),
             #[cfg(feature = "eeg32")]
@@ -272,10 +359,18 @@ impl NativeDevice {
             )),
         })
     }
+    fn capabilities_json(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |d| Ok(d.capabilities_json()))
+    }
+    fn status_json(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |d| Ok(d.status_json()))
+    }
+    fn enable_triggers(&self, py: Python<'_>, enabled: bool) -> PyResult<()> {
+        self.with(py, |d| d.enable_triggers(enabled))
+    }
     fn snapshot_json(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |d| Ok(d.snapshot_json()))
     }
-    #[cfg(feature = "eeg32")]
     fn read_triggers_json(&self, py: Python<'_>) -> PyResult<String> {
         self.with(py, |d| match d {
             #[cfg(feature = "eeg32")]
@@ -284,9 +379,27 @@ impl NativeDevice {
                 Ok(triggers_json(generation, &events).to_string())
             }
             #[cfg(feature = "eeg8")]
-            Backend::Esp32(_) => Err(Error::InvalidConfig(
-                "hardware trigger polling currently requires STM32".into(),
-            )),
+            Backend::Esp32(device) => {
+                let mut collected = Vec::new();
+                loop {
+                    match device.read_trigger_events(Duration::ZERO) {
+                        Ok(batch) => {
+                            let batch_gen = batch.generation;
+                            for event in batch.events {
+                                collected.push((batch_gen, event));
+                            }
+                        }
+                        Err(Error::Timeout) => break,
+                        Err(e) => {
+                            if !collected.is_empty() {
+                                break;
+                            }
+                            return Err(e);
+                        }
+                    }
+                }
+                Ok(trigger_batches_json(device.snapshot().generation, &collected).to_string())
+            }
         })
     }
     fn read<'py>(&self, py: Python<'py>, timeout: f64) -> PyResult<Bound<'py, PyDict>> {

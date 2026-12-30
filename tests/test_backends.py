@@ -49,8 +49,11 @@ def test_unpickle_legacy_device_info(legacy, kind):
     ("kind", "hardware", "mcu", "model"),
     [
         ("eeg8", "ESP32-C3+ADS1299", "ESP32-C3", None),
+        ("eeg8", "ESP32-C3+ADS1299 EEG-8-V0", "ESP32-C3", "EEG-8-V0"),
+        ("eeg8", "ESP32-C3+ADS1299 EEG-8-V1", "ESP32-C3", "EEG-8-V1"),
         ("eeg8", "ESP32-C3+ADS1299 EEG-8-V2", "ESP32-C3", "EEG-8-V2"),
         ("eeg32", "STM32H563 / ADS1299 32ch · E73 nRF52840", "STM32H563", None),
+        ("eeg32", "STM32H563 EEG-32-V1.2 · E73", "STM32H563", "EEG-32-V1.2"),
         ("eeg32", "unreported", None, None),
     ],
 )
@@ -81,7 +84,7 @@ def test_extensions_are_independent_and_share_exception_types(name, other):
     assert isinstance(exc.value, o.OmniBCIError)
     with pytest.raises(ValueError, match="backend"):
         ext.decode_frames(b"", [], other)
-    assert hasattr(ext, "decode_triggers_json") == (name == "eeg32")
+    assert hasattr(ext, "decode_triggers_json")
     assert hasattr(ext, "list_dongles_json") == (name == "eeg32")
     assert hasattr(ext, "discover_dongles_json") == (name == "eeg32")
     assert hasattr(ext, "inspect_radio_json") == (name == "eeg32")
@@ -116,8 +119,6 @@ def test_standalone_trigger_is_not_an_acquisition_backend():
     assert ext.__version__ == o.__version__
     with pytest.raises(ValueError, match="device_type"):
         o.Board.connect("serial://unused", device_type="trigger")
-    with pytest.raises(o.ConfigurationError, match="EEG-32"):
-        o.Board(FakeDevice()).read_triggers()
 
 
 def test_unknown_backend_does_not_import_arbitrary_modules():
@@ -138,6 +139,7 @@ def test_unknown_backend_does_not_import_arbitrary_modules():
             ),
         ),
         ("eeg8", lambda: o.decode_frames(b"")),
+        ("eeg8", lambda: o.decode_triggers(b"", device_type="eeg8")),
         ("eeg32", lambda: o.Board.connect("serial://unused", device_type="stm32")),
         ("eeg32", lambda: o.Board.list_dongles()),
         ("eeg32", lambda: o.Board.discover_dongles()),
@@ -272,9 +274,23 @@ def test_loader_keeps_dependency_failure(monkeypatch):
         o.decode_triggers(b"")
 
 
-def test_loader_rejects_mismatched_wheels(monkeypatch):
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        dict(
+            __version__="0.0.1", SDK_VERSION=o.SDK_VERSION, SDK_REVISION=o.SDK_REVISION
+        ),
+        dict(
+            __version__=o.__version__, SDK_VERSION="0.0.0", SDK_REVISION=o.SDK_REVISION
+        ),
+        dict(
+            __version__=o.__version__, SDK_VERSION=o.SDK_VERSION, SDK_REVISION="0" * 40
+        ),
+    ],
+)
+def test_loader_rejects_mismatched_wheels(monkeypatch, attrs):
     monkeypatch.setattr(
-        o._native, "import_module", lambda name: SimpleNamespace(__version__="0.0.1")
+        o._native, "import_module", lambda name: SimpleNamespace(**attrs)
     )
     with pytest.raises(ImportError, match=r"omnibci\[eeg8\]"):
         o.decode_frames(b"")

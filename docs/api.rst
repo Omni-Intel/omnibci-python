@@ -85,14 +85,25 @@ Board
 
       快照中的设备元信息，尚不可用时为 ``None``。
 
+   .. py:property:: capabilities
+      :type: Esp32Capabilities | Stm32Capabilities | None
+
+      当前托管会话报告的设备能力摘要。EEG-8 返回 :py:class:`Esp32Capabilities`，
+      EEG-32 返回 :py:class:`Stm32Capabilities` 或 ``None`` （旧固件未报告能力表时）。
+
+   .. py:property:: session_status
+      :type: Esp32SessionStatus | None
+
+      当前托管会话的状态摘要。EEG-8 返回 :py:class:`Esp32SessionStatus`，EEG-32 返回 ``None``。
+
    .. py:method:: get_config() -> FrontendConfig | Stm32Config
 
       返回 SDK 最后确认的硬件配置；没有已确认配置时抛出
       :py:exc:`InvalidStateError`。
 
-   .. py:method:: configure(config: FrontendConfig | Stm32Config, *, timeout: float = 3.0) -> None
+   .. py:method:: configure(config: FrontendConfig | Stm32Config, *, timeout: float = 12.0) -> None
 
-      发送配置并等待确认。应在停止采集时调用。
+      发送配置并等待确认。应在停止采集时调用。默认超时为 12 秒以适配 ODCP 配置协商。
       ``config.verified`` 不参与下发。
 
    .. py:method:: start(*, timeout: float = 5.0) -> None
@@ -160,15 +171,21 @@ Board
 
       显式关闭设备并清除 Python 待读缓存。成功关闭后重复调用直接返回。
 
+   .. py:method:: enable_triggers(enabled: bool = True) -> None
+
+      控制硬件触发事件上报。在 EEG-8 固件 3.x 上可启用或禁用硬件触发事件；
+      在 EEG-32 上须处于 ``ready`` 状态且仅接受 ``enabled=True``（传入 ``False`` 抛出
+      :py:exc:`ConfigurationError`）。
+
    .. py:method:: read_triggers() -> tuple[TriggerEvent, ...]
 
-      取走当前已排队的 STM32 硬件事件，不等待新事件；没有事件时返回空元组。
+      取走当前已排队的 EEG-8（固件 3.x）或 EEG-32 硬件事件，不等待新事件；没有事件时返回空元组。
       与 EEG 队列独立，应在采集中定期轮询。事件可能晚于锚点样本到达，需按
       generation 和 sequence 关联，见 :doc:`trigger`。
 
       事件队列容量为 16,384；溢出使采集故障，已保留事件仍可排空，之后的空事件
       读取报告 :py:exc:`BufferOverflowError`。STOP 保留尾事件，成功 START
-      清空上一代事件。ESP32 调用报告 :py:exc:`ConfigurationError`。
+      清空上一代事件。
       本方法仍需等待同一 Board 的操作锁，“不等待”不代表可抢占正在进行的 read。
 
    .. py:method:: __enter__() -> Board
@@ -230,7 +247,7 @@ Board
 DeviceInfo
 ----------
 
-.. py:class:: DeviceInfo(id: str, name: str, transport: str, address: str, rssi_dbm: int | None = None, device_type: str = "eeg8")
+.. py:class:: DeviceInfo(id: str, name: str, transport: str, address: str, rssi_dbm: int | None = None, device_type: str = "eeg8", peripheral_uuid: str | None = None)
 
    设备发现结果，不可变数据类。
 
@@ -257,17 +274,63 @@ DeviceInfo
    .. py:attribute:: address
       :type: str
 
-      设备地址信息，不应假设 BLE 地址就是连接 key。
+      设备地址信息，不应假设 BLE 地址就是连接 key。在 macOS CoreBluetooth 上可能为占位地址 ``00:00:00:00:00:00``。
 
    .. py:attribute:: rssi_dbm
       :type: int | None
 
       BLE 或 ESB Dongle 扫描到的信号强度，缺失或串口设备为 None。
 
+   .. py:attribute:: peripheral_uuid
+      :type: str | None
+
+      BLE 外设 UUID（当可用或可从 ``id`` 推导时）；串口或 ESB 设备为 None。
+
+   .. py:property:: ble_peripheral_uuid
+      :type: str | None
+
+      规范化后的 BLE 外设 UUID，不可用或为全零 nil UUID 时返回 None。
+
+   .. py:property:: display_address
+      :type: str | None
+
+      适合界面展示的地址：非 BLE 返回 ``address``；BLE 在 ``address`` 非占位地址时返回 ``address``，否则回退至 :py:attr:`ble_peripheral_uuid`。
+
    .. py:property:: endpoint
       :type: str
 
       根据 transport 和 id 生成的连接字符串。
+
+会话能力与状态
+--------------
+
+.. py:class:: Esp32ImpedanceCapability(odcp_scan, odcp_continuous, srb1, srb2, dynamic_bias, legacy_b0, legacy_a9)
+
+   EEG-8 阻抗测量能力标志，不可变数据类，作为 :py:class:`Esp32Capabilities` 中 ``impedance`` 字段的值。
+
+.. py:class:: Esp32Capabilities(board, board_id, uid, protocol_mode, writable, channels, sample_rates, gains, per_channel_gain, srb2_supported, input_modes, bias_modes, live_loff, impedance, trigger_input, trigger_usb, trigger_ble, ble_codecs, ble_format_eeg, ble_format_triggers)
+
+   EEG-8 托管会话能力摘要，不可变数据类，由 :py:attr:`Board.capabilities` 返回。
+   包含板型（``"legacy"`` / ``"v1"`` / ``"v2"`` / ``"unspecified"`` / ``"other"``）、
+   ``sample_rates``、``gains``、``impedance``、``trigger_input`` / ``trigger_usb`` / ``trigger_ble``
+   以及 BLE 编码格式等信息。
+   ``input_modes``、``bias_modes`` 和 ``ble_codecs`` 均为协议编号组成的整数元组。
+
+   .. py:method:: ble_format(*, events: bool = False) -> str | None
+
+      返回该设备在 BLE 链路下对应的 EEG 或含硬件事件数据帧格式名称（如 ``"V5"`` / ``"V6"``），不支持时返回 ``None``。
+
+.. py:class:: Esp32SessionStatus(owned, lease_seconds, device_state, config_revision, active_epoch, active_task)
+
+   EEG-8 托管会话状态摘要，不可变数据类，由 :py:attr:`Board.session_status` 返回。
+   ``owned`` 为布尔值，其余字段均为整数。``device_state`` 和 ``active_task`` 保留 SDK 返回的数值，包括 0。
+
+.. py:class:: Stm32Capabilities(route, table_revisions, sample_rates, impedance_scan, impedance_continuous, live_loff, battery_voltage, sd_status, sd_control)
+
+   EEG-32 托管会话能力摘要，不可变数据类，由 :py:attr:`Board.capabilities` 返回。
+   ``route`` 为 ``"usb"``、``"ble"``、``"esb"`` 或 ``"other"``，``sample_rates`` 为当前链路声明的可用采样率元组。
+   ``table_revisions`` 按目标编号升序保存不可变的整数对，例如 ``((0, 257), (2, 258))``。
+   可用 ``dict(caps.table_revisions)[2]`` 查询目标 2 的版本号。
 
 DongleInfo 与 DongleBoardInfo
 -----------------------------
@@ -432,7 +495,9 @@ FrontendConfig
    .. py:attribute:: sample_rate_hz
       :type: int
 
-      Legacy/V1 固件 0.26.5 起可停采切换 250、500、1000 Hz。旧版及历史构建 0.27.0 仅使用默认 250 Hz。
+      允许 ``250``、``500``、``1000`` 或 ``2000`` Hz（默认 ``250``）。
+      Legacy/V1 固件 0.26.5 起及 3.x 支持 250/500/1000 Hz；EEG-8-V2 USB 在固件 3.x 下支持最高 2000 Hz，BLE 最高 1000 Hz。
+      实际可用档位以 :py:attr:`Board.capabilities` 为准。
       速率和通道配置分两步确认。若后一步失败，重新读取配置以核对实际速率。
 
    .. py:attribute:: reference
@@ -513,7 +578,7 @@ ImpedanceResult
 ImpedanceScanResult
 -------------------
 
-.. py:class:: ImpedanceScanResult(mask, series_kohm, values_kohm, raw_values_kohm, open_mask, clipped_mask, open_threshold_kohm=300.0)
+.. py:class:: ImpedanceScanResult(mask, series_kohm, values_kohm, raw_values_kohm, open_mask, clipped_mask, open_threshold_kohm=300.0, unmeasured_mask=0)
 
    :py:meth:`Board.scan_impedance_esp32` 返回的不可变结果数据类。
 
@@ -530,7 +595,7 @@ ImpedanceScanResult
    .. py:attribute:: values_kohm
       :type: tuple[float | None, ...]
 
-      长度固定为 8 的元组，单位 kΩ。低于 ``open_threshold_kohm`` 的已接通道报告估计阻抗；
+      长度固定为 8 的元组，单位 kΩ。低于 ``open_threshold_kohm`` 的已接通道报告估计阻抗（保留有效 ``0.0`` kΩ 读数）；
       未选中、开路、削顶或无有效载波的通道为 None。
 
    .. py:attribute:: raw_values_kohm
@@ -543,7 +608,7 @@ ImpedanceScanResult
       :type: int
 
       本次扫描判为开路的已选通道掩码（拟合阻抗 ``>= open_threshold_kohm``、
-      满量程削顶或无有效载波）。
+      满量程削顶、未测或无有效载波）。
 
    .. py:attribute:: clipped_mask
       :type: int
@@ -554,6 +619,11 @@ ImpedanceScanResult
       :type: float
 
       本次开路判定使用的阻抗阈值，单位 kΩ，默认 ``300.0``。
+
+   .. py:attribute:: unmeasured_mask
+      :type: int
+
+      固件报告未测量的通道掩码（默认 ``0``）。未测通道同时计入 ``open_mask``，对应 ``values_kohm`` 为 ``None``。
 
 SampleBatch
 -----------
@@ -607,7 +677,7 @@ SampleBatch
    .. py:attribute:: sample_rate_hz
       :type: int
 
-      采样率（ESP32 Legacy/V1 0.26.5 起及 STM32 支持 250、500 或 1000 Hz）。
+      采样率（EEG-8 支持 250、500、1000 或 2000 Hz；EEG-32 支持 250、500 或 1000 Hz）。
 
    .. py:attribute:: received_at
       :type: float
@@ -742,43 +812,74 @@ Snapshot
 离线函数
 --------
 
-.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "eeg8", sample_rate_hz: int | None = None) -> SampleBatch
+.. py:function:: decode_frames(data: bytes, *, gains: tuple[int, ...] | None = None, device_type: str = "eeg8", sample_rate_hz: int | None = None, transport: str = "serial") -> SampleBatch
 
-   解码完整原始串口缓冲区，不访问硬件。
+   解码完整原始协议缓冲区，不访问硬件。
 
-   :param sample_rate_hz: ESP32 串口帧不含采样率，按录制时的速率传入，默认 250 Hz。STM32 自动从帧中读取。
-   :param data: 原始串口协议字节流。
+   :param data: 原始协议字节流（串口或 ESB 原始帧、EEG-8 BLE 数据块、EEG-32 E73 BLE V3 封包）。
    :param gains: 采集时的 8 或 32 个通道增益；省略时按设备类型使用每通道 24。
-   :param device_type: 选择 ``"eeg8"`` 或 ``"eeg32"`` 对应的原始串口协议。
+   :param device_type: 选择 ``"eeg8"`` 或 ``"eeg32"`` 对应的原始协议。
+   :param sample_rate_hz: EEG-8 串口帧不含采样率，按录制时的速率传入（250/500/1000/2000 Hz，默认 250 Hz）。EEG-32 自动从帧中读取。
+   :param transport: 传输类型，允许 ``"serial"``（默认）、``"ble"`` 或 ``"esb"``（``"esb"`` 仅限 ``"eeg32"``）。对 ``"eeg8"`` 传入 ``transport="ble"`` 可解码 BLE V5/V6 数据块。
 
    跳过 CRC 错误帧，丢弃末尾不完整帧。
-   STM32 缓冲区含多种采样率时抛出 ``ValueError``，请按采样率分段解码。
+   EEG-32 的 ``transport="ble"`` 接收同一会话的连续 E73 V3 封包，检查内外两层 CRC，
+   按块编号排序并去除重传副本。已解封并排好序的 STM32 帧请用 ``transport="serial"``。
+   混合会话、同一块编号对应不同有效载荷或块编号跨度达到半个 32 位编号空间时抛出 ``ValueError``。
+   EEG-32 缓冲区含多种采样率时抛出 ``ValueError``，请按采样率分段解码。
    参数类型错误或配置无效会抛出 TypeError / ValueError。
 
-.. py:function:: decode_triggers(data: bytes) -> tuple[TriggerEvent, ...]
+.. py:function:: decode_triggers(data: bytes, *, device_type: str = "eeg32", transport: str = "serial") -> tuple[TriggerEvent, ...]
 
-   离线解码完整 STM32 原始协议缓冲区中的硬件事件，不访问设备。
+   离线解码完整原始协议缓冲区中的硬件事件，不访问设备。
+   支持 EEG-32 串口/ESB 帧、E73 BLE V3 封包（输入要求与 :py:func:`decode_frames` 相同）
+   以及 EEG-8 固件 3.x 串口（48 字节触发帧）和 BLE V6 含硬件事件后缀的数据块
+   （传 ``device_type="eeg8", transport="ble"``）。
    每次创建独立解析器；CRC 错误包与末尾不完整包不返回，半包不跨调用保留。
-   返回 generation 为 0 的事件，源时间保持整数精度；不能直接输入 BLE 通知信封。
+   返回 generation 为 0 的事件，源时间保持整数精度。
 
 触发发送
 --------
 
-.. py:class:: TriggerController(port: str, *, timeout: float = 1.0)
+.. py:class:: TriggerController(port: str, *, timeout: float = 1.0, baud_rate: int = 10000)
 
-   持有外部发送板的串口，使用 10000 baud、8N1、无流控和三字节二进制协议。
+   持有外部发送板的串口，使用 8N1、无流控和三字节二进制协议。默认 10000 baud（适用于 EEG-32 与 EEG-8-V2），
+   EEG-8-V1 需传 ``baud_rate=1200``（即 ``TriggerController.EEG8_V1_BAUD_RATE``）；EEG-8-V0 无触发输入。
    可直接构造或用 :py:meth:`TriggerController.connect` 创建，支持 with。
-   端口或 timeout 参数无效（包括类型非法）时报告 ValueError；底层 I/O
+   端口、timeout 或 baud_rate 参数无效（包括类型非法）时报告 ValueError；底层 I/O
    失败报告 :py:exc:`TransportError`。不提供设备接收确认或实时调度保证。
 
-   .. py:classmethod:: connect(port: str, *, timeout: float = 1.0) -> TriggerController
+   .. py:attribute:: DEFAULT_BAUD_RATE
+      :type: int
+      :value: 10000
+
+      默认触发波特率（10000 baud），适用于 EEG-32 与 EEG-8-V2。
+
+   .. py:attribute:: EEG8_V1_BAUD_RATE
+      :type: int
+      :value: 1200
+
+      EEG-8-V1 使用的触发波特率（1200 baud）。
+
+   .. py:attribute:: ESP32_8CH_BAUD_RATE
+      :type: int
+      :value: 1200
+
+      ``EEG8_V1_BAUD_RATE`` 的兼容别名（1200 baud）。
+
+   .. py:classmethod:: connect(port: str, *, timeout: float = 1.0, baud_rate: int = 10000) -> TriggerController
 
       打开实际发送板串口，如 COM23；它与采集板 Data CDC/DFU 端口不同。
-      timeout 是有限秒数，范围 ``(0, 60]``，不接受 bool；用于串口 I/O。
+      timeout 是有限秒数，范围 ``(0, 60]``，不接受 bool；``baud_rate`` 须为正整数，不接受 bool。
 
    .. py:staticmethod:: available_ports() -> list[str]
 
       枚举串口候选，不验证哪个属于发送板。枚举失败报告 TransportError。
+
+   .. py:property:: baud_rate
+      :type: int
+
+      当前串口连接使用的波特率。
 
    .. py:property:: is_open
       :type: bool

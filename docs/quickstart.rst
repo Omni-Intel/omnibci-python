@@ -18,6 +18,7 @@ USB 串口
 
    with Board.connect("serial://COM5") as board:
        print(board.info)
+       print(board.capabilities)
        print(board.get_config())
        board.start()
        batch = board.read(250, timeout=3)
@@ -38,7 +39,7 @@ BLE
 
    devices = Board.discover(transport="ble", timeout=10)
    for index, device in enumerate(devices):
-       print(index, device.name, device.endpoint, device.rssi_dbm)
+       print(index, device.name, device.display_address, device.endpoint, device.rssi_dbm)
    if not devices:
        raise RuntimeError("未发现 BLE 设备")
 
@@ -50,7 +51,7 @@ BLE
            print(batch.eeg_uv.mean(axis=0))
        board.stop()
 
-BLE key 是平台相关标识，不能用 MAC 地址代替。
+BLE key 是平台相关标识，不能用 MAC 地址代替。在 macOS CoreBluetooth 上，``device.address`` 可能为占位地址 ``00:00:00:00:00:00``，请使用 ``device.display_address`` 或 ``device.peripheral_uuid`` 展示设备标识。
 连接时使用发现结果中的 ``DeviceInfo`` 或 ``endpoint``。
 
 连续批次
@@ -98,5 +99,4 @@ BLE key 是平台相关标识，不能用 MAC 地址代替。
    )
 
 ``sample_indices`` 和 ``valid`` 分别保留丢包间隔和样本有效标志。
-两个源时间数组保留设备 DRDY 时间及可用性；本页 ESP32 示例当前为全 0 和全
-False。STM32 硬件事件不在 EEG 批次中，需独立读取并保存，见 :doc:`trigger`。
+两个源时间数组保留设备 DRDY 时间及可用性。EEG-8（固件 3.x）与 EEG-32 硬件事件均不在 EEG 批次中，需通过 ``board.read_triggers()`` 独立读取并保存，见 :doc:`trigger`。
