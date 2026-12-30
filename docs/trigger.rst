@@ -40,7 +40,7 @@ STM32 固件从 32.2.4 起，在启动稳定后将 EEG 与触发时间统一到 
 ``mcumgr stat clock`` 确认 ``ready=1``。Board 没有此诊断的查询 API，
 仅等待一秒不能证明已稳定；此时间也不代表 UTC 或主机时钟校准。
 启动偏移、参考丢失、ISR 延迟和物理精度限制见
-`固件时钟契约 <https://github.com/Omni-Intel/omnibci-fw-stm32/blob/main/stm32/TIMING.md>`_。
+`固件时钟契约 <https://github.com/Omni-Intel/omnibci-fw-eeg32/blob/main/stm32/TIMING.md>`_。
 
 双队列与关闭边界
 ----------------
