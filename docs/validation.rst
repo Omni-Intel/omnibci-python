@@ -104,7 +104,7 @@ STM32 触发接收
 事件，EEG 缺口、CRC 和源时间/锚点不匹配均为零。Linux/macOS 未实测；
 ESB Dongle 未参与测试。该结果不覆盖其他 SDK 版本。
 
-`固件验证索引 <https://github.com/Omni-Intel/omnibci-fw-stm32/blob/a20876d6131ecbf51e4eda595f92f866303d99cf/docs/validation/README.md>`_ 记录设备侧的测试范围。
+`固件验证索引 <https://github.com/Omni-Intel/omnibci-fw-eeg32/blob/a20876d6131ecbf51e4eda595f92f866303d99cf/docs/validation/README.md>`_ 记录设备侧的测试范围。
 
 离线验证
 --------

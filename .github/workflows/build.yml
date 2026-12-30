@@ -180,7 +180,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         uses: actions/checkout@v6
         with:
-          repository: Omni-Intel/omnibci-fw-rk3506
+          repository: Omni-Intel/omnibci-fw-multimodal
           ref: 87fd49ec61bff788c11a2c018500dace6b8e4476
           path: rk3506-peer
           ssh-key: ${{ secrets.RK3506_READONLY_DEPLOY_KEY }}
