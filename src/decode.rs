@@ -101,7 +101,8 @@ pub(crate) fn decode_frames<'py>(
         8 => omnibci_sdk::montage::DeviceTopology::esp32(),
         _ => unreachable!("validated device width"),
     };
-    let montage = omnibci_sdk::montage::ResolvedMontage::raw(&topology);
+    let montage = omnibci_sdk::montage::ResolvedMontage::raw(&topology)
+        .map_err(crate::error::map_montage_error)?;
     pack_samples(py, samples, width, Some(&montage))
 }
 

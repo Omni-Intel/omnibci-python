@@ -41,7 +41,13 @@ impl TopologyWire {
             self.base_labels
         };
         let base_kinds = if self.base_kinds.is_empty() {
-            vec![SignalKind::Eeg; self.channel_count]
+            let kind = match self.target.trim().to_ascii_lowercase().as_str() {
+                "emg" | "emg_8ch" => SignalKind::Emg,
+                "lsl" => SignalKind::Unknown,
+                _ if self.is_external_stream => SignalKind::Unknown,
+                _ => SignalKind::Eeg,
+            };
+            vec![kind; self.channel_count]
         } else {
             self.base_kinds
         };
@@ -105,9 +111,14 @@ fn decode_selection(selection_json: &str) -> PyResult<MontageSelection> {
                     "a selection wrapper must contain exactly one field",
                 ));
             }
-            if let Some(id_val) = map.remove("id").or_else(|| map.remove("montage_id")) {
+            if let Some((key, id_val)) = ["id", "montage_id"]
+                .into_iter()
+                .find_map(|key| map.remove(key).map(|v| (key, v)))
+            {
                 let id = id_val.as_str().ok_or_else(|| {
-                    ConfigurationError::new_err("montage selection 'id' must be a string")
+                    ConfigurationError::new_err(format!(
+                        "montage selection '{key}' must be a string"
+                    ))
                 })?;
                 return Ok(MontageSelection::Id(id.to_owned()));
             }
@@ -176,9 +187,9 @@ pub(crate) fn resolve_montage_json(spec_or_id_json: &str, topology_json: &str) -
     let topology_wire: TopologyWire = serde_json::from_str(topology_json)
         .map_err(|err| ConfigurationError::new_err(format!("invalid topology JSON: {err}")))?;
     let topology = topology_wire.into_topology().map_err(map_montage_error)?;
-    topology.validate().map_err(map_montage_error)?;
     let selection = parse_selection_json(spec_or_id_json)?;
     let resolved = MontageState::new(topology)
+        .map_err(map_montage_error)?
         .set_montage(selection)
         .map_err(map_montage_error)?;
     serde_json::to_string(resolved.as_ref())

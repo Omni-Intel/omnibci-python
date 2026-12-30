@@ -336,3 +336,26 @@ def test_snapshot_lookup_uses_ascii_case_like_native():
             == o._native.montage_channel_index(wire, name)
             == col
         )
+
+
+@pytest.mark.parametrize(
+    "target, expected", [("emg", "EMG"), ("lsl", "UNKNOWN"), ("esp32", "EEG")]
+)
+def test_generic_topology_default_and_explicit_kinds(target, expected):
+    for kinds in [(), ("EOG",) * 8]:
+        topology = o.DeviceTopology(target, 8, base_kinds=kinds)
+        wire = o._native.resolve_montage_json('"raw"', json.dumps(topology._wire()))
+        assert [c["kind"] for c in json.loads(wire)["channels"]] == list(
+            kinds or (expected,) * 8
+        )
+
+
+def test_selection_errors_identify_key_and_reject_mixed_fields():
+    topo = json.dumps(o.DeviceTopology.stm32()._wire())
+    with pytest.raises(o.ConfigurationError, match="montage_id"):
+        o._native.resolve_montage_json('{"montage_id":123}', topo)
+    with pytest.raises(o.ConfigurationError, match="exactly one"):
+        o._native.resolve_montage_json('{"id":"raw","toml":"ignored"}', topo)
+    snapshot = o.get_montage(EASYCAP_ID).resolve(o.DeviceTopology.stm32())
+    with pytest.raises(ValueError):
+        snapshot.indices_by_kind("b\u0131polar")

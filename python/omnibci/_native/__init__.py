@@ -73,7 +73,7 @@ __all__ = [
 # Build contract for the core; every loaded extension must agree.
 __version__ = "0.5.0"
 SDK_VERSION = "0.6.1"
-SDK_REVISION = "cdfb17e82de9dcb012ba3c6655d5280dc1811e5c"
+SDK_REVISION = "38558d100ac550a181976be91709f7323db38bfe"
 _MODULES = {
     "eeg8": "_omnibci_eeg8",
     "eeg32": "_omnibci_eeg32",

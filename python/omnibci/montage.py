@@ -379,7 +379,7 @@ class ResolvedMontage:
         """Return all 0-based sample column indices matching ``kind``."""
         if not isinstance(kind, str):
             raise TypeError("kind must be str")
-        normalized = kind.strip().upper()
+        normalized = kind.strip().upper() if kind.isascii() else ""
         if normalized not in _VALID_SIGNAL_KINDS:
             raise ValueError(f"unknown signal kind {kind!r}")
         return tuple(ch.index for ch in self.channels if ch.kind.upper() == normalized)
