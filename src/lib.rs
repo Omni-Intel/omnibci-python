@@ -45,7 +45,7 @@ pub(crate) fn duration(seconds: f64) -> PyResult<std::time::Duration> {
 fn register_versions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "4563496743f67b6c5a2bcf95dcc20f2b39147fe3")?;
+    m.add("SDK_REVISION", "33dd6cbf4bafdc9eb3fe1d671a80c787f59fcaf5")?;
     Ok(())
 }
 

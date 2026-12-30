@@ -1,8 +1,8 @@
 //! PyO3 bridge for offline and session montage operations.
 use crate::error::{ConfigurationError, map_montage_error};
 use omnibci_sdk::montage::{
-    DeviceTopology, MontageError, MontageOrigin, MontageSelection, MontageSpec, MontageState,
-    SelectionOrigin, SignalKind, get_montage, is_builtin_id, list_montages,
+    DeviceTopology, MontageError, MontageSelection, MontageSpec, MontageState, SignalKind,
+    get_montage, list_montages,
 };
 use pyo3::{exceptions::PyValueError, prelude::*};
 use serde::Deserialize;
@@ -71,6 +71,21 @@ struct ResolvedMontageWire {
 }
 
 pub(crate) fn parse_selection_json(selection_json: &str) -> PyResult<MontageSelection> {
+    let selection = decode_selection(selection_json)?;
+    if let MontageSelection::Spec(spec) = &selection
+        && let Some(builtin) = get_montage(&spec.montage.id)
+    {
+        if builtin != spec {
+            return Err(map_montage_error(MontageError::DuplicateBuiltInId(
+                spec.montage.id.clone(),
+            )));
+        }
+        return Ok(MontageSelection::Id(builtin.montage.id.clone()));
+    }
+    Ok(selection)
+}
+
+fn decode_selection(selection_json: &str) -> PyResult<MontageSelection> {
     let value: serde_json::Value = serde_json::from_str(selection_json).map_err(|err| {
         ConfigurationError::new_err(format!("invalid montage selection JSON: {err}"))
     })?;
@@ -159,26 +174,11 @@ pub(crate) fn resolve_montage_json(spec_or_id_json: &str, topology_json: &str) -
     let topology = topology_wire.into_topology();
     topology.validate().map_err(map_montage_error)?;
     let selection = parse_selection_json(spec_or_id_json)?;
-    let resolved = match selection {
-        MontageSelection::Spec(spec) => {
-            let origin = if is_builtin_id(&spec.montage.id) {
-                MontageOrigin::BuiltIn
-            } else {
-                MontageOrigin::UserFile
-            };
-            spec.resolve_with_origin(origin, SelectionOrigin::Explicit, &topology)
-                .map_err(map_montage_error)?
-        }
-        other => {
-            let mut state = MontageState::new(topology);
-            state
-                .set_montage(other)
-                .map_err(map_montage_error)?
-                .as_ref()
-                .clone()
-        }
-    };
-    serde_json::to_string(&resolved).map_err(|err| ConfigurationError::new_err(err.to_string()))
+    let resolved = MontageState::new(topology)
+        .set_montage(selection)
+        .map_err(map_montage_error)?;
+    serde_json::to_string(resolved.as_ref())
+        .map_err(|err| ConfigurationError::new_err(err.to_string()))
 }
 
 #[pyfunction]

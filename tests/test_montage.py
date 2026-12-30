@@ -282,3 +282,21 @@ def test_t09_decode_frames_defaults_to_raw_montage():
     assert legacy_batch._slice(0, 1).montage is None
     assert isinstance(legacy_batch.received_at, float)
     assert legacy_batch.received_at <= time.monotonic() + 1.0
+
+
+def test_builtin_identity_requires_unmodified_content():
+    from dataclasses import replace
+
+    spec = o.get_montage(EASYCAP_ID)
+    with pytest.raises(TypeError):
+        spec.channels[0]["electrode"] = "WRONG"
+    with pytest.raises(TypeError):
+        spec.channels[0]["wiring"]["pin"] = 99
+    changed = replace(
+        spec, channels=({**spec.channels[0], "electrode": "NEW"}, *spec.channels[1:])
+    )
+    topology = o.DeviceTopology.stm32()
+    with pytest.raises(o.ConfigurationError):
+        changed.resolve(topology)
+    assert replace(changed, id="custom-cap").resolve(topology).channel_names[0] == "NEW"
+    assert spec.resolve(topology).origin == "built_in"

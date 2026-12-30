@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from . import _native
@@ -230,9 +232,24 @@ class MontageSpec:
     mapping_policy: str
     markers: tuple[MarkerSpec, ...]
     display_order: tuple[str, ...]
-    channels: tuple[dict[str, Any], ...]
+    channels: tuple[Mapping[str, Any], ...]
     revision: str | None = None
     description: str | None = None
+
+    def __post_init__(self):
+        # Channel fields are scalars or flat position/wiring mappings in v1.
+        frozen = tuple(
+            MappingProxyType(
+                {
+                    key: MappingProxyType(dict(value))
+                    if isinstance(value, Mapping)
+                    else value
+                    for key, value in channel.items()
+                }
+            )
+            for channel in self.channels
+        )
+        object.__setattr__(self, "channels", frozen)
 
     @classmethod
     def _from_wire(cls, value: dict[str, Any]) -> MontageSpec:
@@ -273,7 +290,10 @@ class MontageSpec:
             "layout": {
                 "markers": [m._wire() for m in self.markers],
                 "display_order": list(self.display_order),
-                "channels": [dict(ch) for ch in self.channels],
+                "channels": [
+                    {k: dict(v) if isinstance(v, Mapping) else v for k, v in ch.items()}
+                    for ch in self.channels
+                ],
             },
         }
 
