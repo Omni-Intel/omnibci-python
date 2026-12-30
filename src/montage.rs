@@ -25,7 +25,8 @@ struct TopologyWire {
 }
 
 impl TopologyWire {
-    fn into_topology(self) -> DeviceTopology {
+    fn into_topology(self) -> Result<DeviceTopology, MontageError> {
+        DeviceTopology::validate_channel_count(self.channel_count)?;
         let physical_channels = if self.physical_channels.is_empty() {
             (1..=self.channel_count).collect()
         } else {
@@ -44,7 +45,7 @@ impl TopologyWire {
         } else {
             self.base_kinds
         };
-        DeviceTopology {
+        Ok(DeviceTopology {
             target: self.target,
             channel_count: self.channel_count,
             physical_channels,
@@ -52,7 +53,7 @@ impl TopologyWire {
             base_kinds,
             is_offset_slot: self.is_offset_slot,
             is_external_stream: self.is_external_stream,
-        }
+        })
     }
 }
 
@@ -71,18 +72,12 @@ struct ResolvedMontageWire {
 }
 
 pub(crate) fn parse_selection_json(selection_json: &str) -> PyResult<MontageSelection> {
-    let selection = decode_selection(selection_json)?;
-    if let MontageSelection::Spec(spec) = &selection
-        && let Some(builtin) = get_montage(&spec.montage.id)
-    {
-        if builtin != spec {
-            return Err(map_montage_error(MontageError::DuplicateBuiltInId(
-                spec.montage.id.clone(),
-            )));
+    match decode_selection(selection_json)? {
+        MontageSelection::Spec(spec) => {
+            MontageSelection::from_spec(spec).map_err(map_montage_error)
         }
-        return Ok(MontageSelection::Id(builtin.montage.id.clone()));
+        selection => Ok(selection),
     }
-    Ok(selection)
 }
 
 fn decode_selection(selection_json: &str) -> PyResult<MontageSelection> {
@@ -101,7 +96,16 @@ fn decode_selection(selection_json: &str) -> PyResult<MontageSelection> {
             }
         }
         serde_json::Value::Object(mut map) => {
-            if let Some(id_val) = map.remove("id") {
+            if map.len() != 1
+                && ["id", "montage_id", "toml", "spec"]
+                    .iter()
+                    .any(|key| map.contains_key(*key))
+            {
+                return Err(ConfigurationError::new_err(
+                    "a selection wrapper must contain exactly one field",
+                ));
+            }
+            if let Some(id_val) = map.remove("id").or_else(|| map.remove("montage_id")) {
                 let id = id_val.as_str().ok_or_else(|| {
                     ConfigurationError::new_err("montage selection 'id' must be a string")
                 })?;
@@ -171,7 +175,7 @@ pub(crate) fn parse_montage_toml_json(toml_text: &str) -> PyResult<String> {
 pub(crate) fn resolve_montage_json(spec_or_id_json: &str, topology_json: &str) -> PyResult<String> {
     let topology_wire: TopologyWire = serde_json::from_str(topology_json)
         .map_err(|err| ConfigurationError::new_err(format!("invalid topology JSON: {err}")))?;
-    let topology = topology_wire.into_topology();
+    let topology = topology_wire.into_topology().map_err(map_montage_error)?;
     topology.validate().map_err(map_montage_error)?;
     let selection = parse_selection_json(spec_or_id_json)?;
     let resolved = MontageState::new(topology)

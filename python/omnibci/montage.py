@@ -11,6 +11,8 @@ from typing import Any
 from . import _native
 from .errors import AmbiguousChannelError, ChannelNotFoundError
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
 _VALID_SIGNAL_KINDS = frozenset(
     {"EEG", "EOG", "EMG", "ECG", "AUX", "BIPOLAR", "NC", "UNKNOWN"}
 )
@@ -344,13 +346,16 @@ class ResolvedMontage:
         query = name.strip()
         if not query:
             raise ChannelNotFoundError(f"channel {query!r} not found")
-        q_lower = query.casefold()
+        q_lower = query.translate(_ASCII_LOWER)
         matches: list[int] = []
         for ch in self.channels:
             if (
-                ch.physical_name.casefold() == q_lower
-                or ch.name.casefold() == q_lower
-                or (ch.electrode is not None and ch.electrode.casefold() == q_lower)
+                ch.physical_name.translate(_ASCII_LOWER) == q_lower
+                or ch.name.translate(_ASCII_LOWER) == q_lower
+                or (
+                    ch.electrode is not None
+                    and ch.electrode.translate(_ASCII_LOWER) == q_lower
+                )
             ):
                 matches.append(ch.index)
         if not matches:

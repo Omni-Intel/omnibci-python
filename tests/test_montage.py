@@ -300,3 +300,39 @@ def test_builtin_identity_requires_unmodified_content():
         changed.resolve(topology)
     assert replace(changed, id="custom-cap").resolve(topology).channel_names[0] == "NEW"
     assert spec.resolve(topology).origin == "built_in"
+
+
+@pytest.mark.parametrize("count", [0, 257, 10**9])
+def test_invalid_count_rejected_before_allocating_columns(count):
+    with pytest.raises(o.ConfigurationError, match="channel_count"):
+        o.get_montage(EASYCAP_ID).resolve(o.DeviceTopology("stm32", count))
+
+
+@pytest.mark.parametrize("field", ["id", "montage_id", "spec", "toml"])
+def test_selection_wrapper_rejects_other_fields(field):
+    with pytest.raises(o.ConfigurationError, match="exactly one"):
+        o._native.resolve_montage_json(
+            json.dumps({field: EASYCAP_ID, "channels": []}),
+            json.dumps(o.DeviceTopology.stm32()._wire()),
+        )
+
+
+def test_snapshot_lookup_uses_ascii_case_like_native():
+    from dataclasses import replace
+
+    spec = o.get_montage(EASYCAP_ID)
+    channels = list(spec.channels)
+    channels[0] = {**channels[0], "electrode": "ss"}
+    channels[1] = {**channels[1], "electrode": "\u00df"}
+    cap = replace(spec, id="ascii-cap", channels=tuple(channels))
+    topology = o.DeviceTopology.stm32()
+    snapshot = cap.resolve(topology)
+    wire = o._native.resolve_montage_json(
+        json.dumps(cap._wire()), json.dumps(topology._wire())
+    )
+    for name, col in [(" SS ", 0), ("\u00df", 1)]:
+        assert (
+            snapshot.channel_index(name)
+            == o._native.montage_channel_index(wire, name)
+            == col
+        )
