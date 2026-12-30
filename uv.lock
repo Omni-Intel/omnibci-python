@@ -554,7 +554,7 @@ wheels = [
 
 [[package]]
 name = "omnibci"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -604,7 +604,7 @@ provides-extras = ["eeg8", "eeg32", "trigger", "all", "test", "docs"]
 
 [[package]]
 name = "omnibci-eeg32"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "backends/eeg32" }
 dependencies = [
     { name = "omnibci" },
@@ -615,7 +615,7 @@ requires-dist = [{ name = "omnibci", editable = "." }]
 
 [[package]]
 name = "omnibci-eeg8"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "backends/eeg8" }
 dependencies = [
     { name = "omnibci" },
@@ -626,7 +626,7 @@ requires-dist = [{ name = "omnibci", editable = "." }]
 
 [[package]]
 name = "omnibci-trigger"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "backends/trigger" }
 dependencies = [
     { name = "omnibci" },

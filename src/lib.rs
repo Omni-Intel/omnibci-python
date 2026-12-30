@@ -43,7 +43,7 @@ pub(crate) fn duration(seconds: f64) -> PyResult<std::time::Duration> {
 fn register_versions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "63b1ea427d43f61bd9e97e7df05079f4e702a045")?;
+    m.add("SDK_REVISION", "2d815deee8029e26843a583b4406c66606439e8f")?;
     Ok(())
 }
 
@@ -54,6 +54,7 @@ fn register_board(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(discovery::serial_ports, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_ble_json, m)?)?;
     m.add_function(wrap_pyfunction!(decode::decode_frames, m)?)?;
+    m.add_function(wrap_pyfunction!(decode::decode_triggers_json, m)?)?;
     m.add_function(wrap_pyfunction!(inspection::inspect_usb_json, m)?)?;
     m.add_function(wrap_pyfunction!(m5_tasks::inspect_odmx_tcp_json, m)?)?;
     m.add_function(wrap_pyfunction!(m5_tasks::rk3506_record_cycle_json, m)?)?;
@@ -88,7 +89,6 @@ pub fn register_eeg8(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(feature = "eeg32")]
 pub fn register_eeg32(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_board(m)?;
-    m.add_function(wrap_pyfunction!(decode::decode_triggers_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::list_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(discovery::discover_dongles_json, m)?)?;
     m.add_function(wrap_pyfunction!(radio_inspection::inspect_radio_json, m)?)?;
@@ -112,5 +112,10 @@ pub fn register_eeg32(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(feature = "trigger")]
 pub fn register_trigger(m: &Bound<'_, PyModule>) -> PyResult<()> {
     register_versions(m)?;
+    m.add("DEFAULT_BAUD_RATE", omnibci_sdk::trigger::DEFAULT_BAUD_RATE)?;
+    m.add(
+        "ESP32_8CH_BAUD_RATE",
+        omnibci_sdk::trigger::ESP32_8CH_BAUD_RATE,
+    )?;
     m.add_class::<trigger::NativeTriggerController>()
 }

@@ -76,24 +76,43 @@ pub(crate) fn pack_samples<'py>(
     Ok(output)
 }
 
-#[cfg(feature = "eeg32")]
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+fn trigger_event_json(
+    generation: u64,
+    event: &omnibci_sdk::protocol::EegTrigger,
+) -> serde_json::Value {
+    serde_json::json!({
+        "generation": generation,
+        "code": event.code,
+        "sequence": event.sequence,
+        "source_timestamp_ms": event.source_timestamp_ms,
+        "timing": event.timing.as_ref().map(|timing| serde_json::json!({
+            "trigger_timestamp_us": timing.trigger_timestamp_us,
+            "anchor_timestamp_us": timing.anchor_timestamp_us,
+        })),
+    })
+}
+
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
 pub(crate) fn triggers_json(
     generation: u64,
     events: &[omnibci_sdk::protocol::EegTrigger],
 ) -> serde_json::Value {
     let events = events
         .iter()
-        .map(|event| {
-            serde_json::json!({
-                "code": event.code,
-                "sequence": event.sequence,
-                "source_timestamp_ms": event.source_timestamp_ms,
-                "timing": event.timing.as_ref().map(|timing| serde_json::json!({
-                    "trigger_timestamp_us": timing.trigger_timestamp_us,
-                    "anchor_timestamp_us": timing.anchor_timestamp_us,
-                })),
-            })
-        })
+        .map(|event| trigger_event_json(generation, event))
+        .collect::<Vec<_>>();
+    serde_json::json!({"generation": generation, "events": events})
+}
+
+#[cfg(feature = "eeg8")]
+pub(crate) fn trigger_batches_json(
+    generation: u64,
+    events: &[(u64, omnibci_sdk::protocol::EegTrigger)],
+) -> serde_json::Value {
+    let events = events
+        .iter()
+        .map(|(event_gen, event)| trigger_event_json(*event_gen, event))
         .collect::<Vec<_>>();
     serde_json::json!({"generation": generation, "events": events})
 }

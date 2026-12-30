@@ -13,8 +13,10 @@
    from omnibci import Board
 
    with Board.connect("serial://COM5") as board:
+       print(board.capabilities)
+       print(board.session_status)
        config = replace(board.get_config(), gains=(12,) * 8)
-       board.configure(config, timeout=3)
+       board.configure(config)  # 默认 timeout=12.0 秒以适配 ODCP 协商
        confirmed = board.get_config()
        print(confirmed)
        assert confirmed.verified
@@ -68,13 +70,13 @@ SRB1 模式下可以保留非零 ``srb2_mask``，实际 SRB2 开关由参考模�
        gains=(24,) * 8,
    )
 
-读取数据仍使用 8 通道数组布局。Legacy/V1 固件 0.26.5 起支持 250、500、1000 Hz，默认 250 Hz。先停止采集，再保留现有通道设置并修改采样率。
+读取数据仍使用 8 通道数组布局。Legacy/V1 固件 0.26.5 起及 3.x 支持 250、500、1000 Hz（默认 250 Hz）；EEG-8-V2 USB 在固件 3.x（ODDP/ODCP 2.0）下最高支持 **2000 Hz**，BLE 最高 1000 Hz。可通过 ``board.capabilities`` 查看当前设备与链路声明的 ``sample_rates``。先停止采集，再保留现有通道设置并修改采样率。
 
 .. code-block:: python
 
    from dataclasses import replace
 
-   board.configure(replace(board.get_config(), sample_rate_hz=500))
-   assert board.get_config().sample_rate_hz == 500
+   board.configure(replace(board.get_config(), sample_rate_hz=2000))
+   assert board.get_config().sample_rate_hz == 2000
 
-BLE 自动协商 V5 无损帧间压缩。离线解码 ESP32 串口数据时，将录制时的采样率传给 ``decode_frames(..., sample_rate_hz=500)``。
+BLE 自动协商 V5 无损帧间压缩，固件 3.x 支持 BLE V6（含可选硬件事件后缀）。离线解码 EEG-8 串口或 BLE 数据时，按录制时的采样率与链路传入 ``decode_frames(..., sample_rate_hz=500, transport="serial")`` 或 ``transport="ble"``。

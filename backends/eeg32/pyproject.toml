@@ -4,13 +4,13 @@ build-backend = "maturin"
 
 [project]
 name = "omnibci-eeg32"
-version = "0.4.0"
+version = "0.5.0"
 description = "OmniBCI EEG-32 USB, E73 BLE and ESB acquisition backend"
 readme = { text = "EEG-32 acquisition over USB, E73 BLE and ESB, including impedance measurement and hardware event decoding. Install with `python -m pip install 'omnibci[eeg32]'` and use the public `omnibci` API.", content-type = "text/markdown" }
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["omnibci==0.4.0"]
+dependencies = ["omnibci==0.5.0"]
 
 [project.urls]
 Source = "https://github.com/Omni-Intel/omnibci-python"

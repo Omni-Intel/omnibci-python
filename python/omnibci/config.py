@@ -50,15 +50,16 @@ class FrontendConfig:
     srb2_mask: int = 0
     gains: tuple[int, ...] = (24,) * 8
     verified: bool = False
-    sample_rate_hz: Literal[250, 500, 1000] = 250
+    sample_rate_hz: Literal[250, 500, 1000, 2000] = 250
 
     def __post_init__(self) -> None:
         if type(self.sample_rate_hz) is not int or self.sample_rate_hz not in (
             250,
             500,
             1000,
+            2000,
         ):
-            raise ValueError("sample_rate_hz must be 250, 500, or 1000")
+            raise ValueError("sample_rate_hz must be 250, 500, 1000, or 2000")
         if self.reference not in ("srb1", "srb2") or self.mode not in _MODES:
             raise ValueError("unsupported reference or mode")
         for name in ("enabled_mask", "bias_mask", "srb2_mask"):

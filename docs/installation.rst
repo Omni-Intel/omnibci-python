@@ -32,13 +32,15 @@ USB 串口需要设备驱动和访问权限。BLE 需要蓝牙适配器。Linux 
 
 默认从 `PyPI <https://pypi.org/project/omnibci/>`_ 安装，pip 会选择匹配 Python 进程架构的 wheel。如需本地安装，可从 `GitHub Releases <https://github.com/Omni-Intel/omnibci-python/releases>`_ 下载同版本的核心和所需后端 wheel，放入 ``wheels/``。
 
-从 0.3.6 或 0.3.7 单包升级时，用以下命令保留所有功能。升级前关闭使用原生模块的 Python 进程，升级后重新启动解释器或 Notebook 内核。
+从 0.3.x 或 0.4.0 升级时，用以下命令保留所有功能（0.5.0 对齐 SDK 0.6.1，核心与所有后端须保持同一版本）。升级前关闭使用原生模块的 Python 进程，升级后重新启动解释器或 Notebook 内核。
 
 .. code-block:: console
 
    python -m pip install -U "omnibci[all]"
    python -m pip check
-   python -c "import omnibci as o; print(o.Board, o.__version__, o.available_backends())"
+   python -c "import omnibci as o; print(o.Board, o.__version__, o.SDK_VERSION, o.available_backends())"
+
+SDK 中的实验性目标（``bridge64``、``emg-ch585``）以及在线固件升级（live firmware update）当前未在 ``omnibci-python`` 公开暴露。
 
 按需安装时，可先安装 EEG-32 和触发器，再补装 EEG-8。卸载独立触发器后仍可接收和解码 EEG-32 的板载事件。
 

@@ -6,18 +6,26 @@ use std::sync::Mutex;
 #[pyclass(frozen, module = "_omnibci_trigger")]
 pub(crate) struct NativeTriggerController {
     controller: Mutex<TriggerController>,
+    baud_rate: u32,
 }
 
 #[pymethods]
 impl NativeTriggerController {
     #[staticmethod]
-    fn connect(py: Python<'_>, port: String, timeout: f64) -> PyResult<Self> {
+    #[pyo3(signature = (port, timeout, baud_rate=omnibci_sdk::trigger::DEFAULT_BAUD_RATE))]
+    fn connect(py: Python<'_>, port: String, timeout: f64, baud_rate: u32) -> PyResult<Self> {
+        if baud_rate == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "baud_rate must be greater than zero",
+            ));
+        }
         let timeout = crate::duration(timeout)?;
         let controller = py
-            .detach(|| TriggerController::connect(&port, timeout))
+            .detach(|| TriggerController::connect_with_baud(&port, baud_rate, timeout))
             .map_err(|e| crate::error::TransportError::new_err(e.to_string()))?;
         Ok(Self {
             controller: Mutex::new(controller),
+            baud_rate,
         })
     }
     #[staticmethod]
@@ -54,5 +62,8 @@ impl NativeTriggerController {
             .lock()
             .map_err(|_| crate::error::TransportError::new_err("trigger lock poisoned"))?
             .is_open())
+    }
+    fn baud_rate(&self) -> u32 {
+        self.baud_rate
     }
 }

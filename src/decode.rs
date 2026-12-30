@@ -1,19 +1,23 @@
 //! Decode offline captures using the SDK parsers.
-#[cfg(feature = "eeg32")]
-use crate::samples::triggers_json;
-use crate::{error::ConfigurationError, samples::pack_samples};
+use crate::{
+    error::ConfigurationError,
+    samples::{pack_samples, triggers_json},
+};
 use omnibci_sdk::session::Samples;
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
 
 /// Offline decoding delegates to the same SDK parser as live acquisition.
 #[pyfunction]
+#[pyo3(signature = (data, gains, device_type, is_ble=false))]
 pub(crate) fn decode_frames<'py>(
     py: Python<'py>,
     data: Vec<u8>,
     gains: Vec<u8>,
     device_type: &str,
+    is_ble: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let _ = is_ble;
     let width = match device_type {
         #[cfg(feature = "eeg8")]
         "eeg8" => 8,
@@ -57,7 +61,7 @@ pub(crate) fn decode_frames<'py>(
                     scale: std::array::from_fn(|i| omnibci_sdk::lsb_uv(gains[i] as f32)),
                     ..Default::default()
                 };
-                (decoder.feed(&data, false).frames, omnibci_sdk::FS)
+                (decoder.feed(&data, is_ble).frames, omnibci_sdk::FS)
             }
             _ => unreachable!("validated device width"),
         };
@@ -81,10 +85,30 @@ pub(crate) fn decode_frames<'py>(
     pack_samples(py, samples, width)
 }
 
-#[cfg(feature = "eeg32")]
 #[pyfunction]
-pub(crate) fn decode_triggers_json(data: Vec<u8>) -> String {
-    let mut parser = omnibci_sdk::stm32::Parser::default();
-    parser.feed(&data, &[24; 32]);
-    triggers_json(0, &parser.events).to_string()
+#[pyo3(signature = (data, device_type="eeg32", is_ble=false))]
+pub(crate) fn decode_triggers_json(
+    py: Python<'_>,
+    data: Vec<u8>,
+    device_type: &str,
+    is_ble: bool,
+) -> PyResult<String> {
+    let _ = is_ble;
+    py.detach(|| match device_type {
+        #[cfg(feature = "eeg32")]
+        "eeg32" => {
+            let mut parser = omnibci_sdk::stm32::Parser::default();
+            parser.feed(&data, &[24; 32]);
+            Ok(triggers_json(0, &parser.events).to_string())
+        }
+        #[cfg(feature = "eeg8")]
+        "eeg8" => {
+            let mut decoder = omnibci_sdk::acquisition::SampleDecoder::default();
+            let result = decoder.feed(&data, is_ble);
+            Ok(triggers_json(0, &result.triggers).to_string())
+        }
+        _ => Err(PyValueError::new_err(
+            "device_type does not match the installed backend",
+        )),
+    })
 }

@@ -46,13 +46,11 @@ ESB USB Dongle 支持使用 ``Board.discover_dongles()`` 探测接收器固件�
        batch = board.read(250, timeout=5)
        board.stop()
 
-从 ``"search"`` 结果中按板卡 ID 连接，SDK 自动选择协议。Dongle 0.2.1 配 E73 0.8.3 使用预扫描，Dongle 0.3.1 配 E73 0.9.1 使用协同选频。请勿混搭。两种协议都要求确认信道，连接失败时不会切换协议。
+从 ``"search"`` 结果中按板卡 ID 连接，SDK 自动选择协议。Dongle 0.2.1/0.3.x/0.4.0 均受支持（其中 0.2.1 配 E73 0.8.3 使用预扫描，0.3.x/0.4.0 配 E73 0.9.1+/0.10.0 使用协同选频），请勿混搭。两种协议都要求确认信道，连接失败时不会切换协议。
 
-发现结果中的 ``"bound"`` 和 ``"legacy"`` 无法按 ID 选板，请使用配套的搜索模式固件。支持搜索的 0.2.1 接收器显示为 ``"search"``。
+发现结果中的 ``"bound"`` 和 ``"legacy"`` 无法按 ID 选板，请使用配套的搜索模式固件。
 
-E73 BLE 直连要求 E73 SPI 桥接固件，实际 TX/RX 均为 2M，MTU 至少 153。链路自检镜像不能
-完成 STM32 配置。STM32 必须支持 32.0.5 系列的 AE/BE 完整配置事务，32.0.4
-不兼容此路径。本绑定不自动重连。
+EEG-32 硬件支持 **EEG-32-V1** 与 **EEG-32-V1.2**。H563 固件同时支持 Control V1（AE/BE 配置事务）与 ODDP/ODCP 2.0（如 32.11.0），SDK 自动协商控制路径；可通过 ``board.capabilities`` 查询当前链路声明的 :py:class:`omnibci.Stm32Capabilities`。E73 BLE 直连（如 E73 0.10.0）要求 E73 SPI 桥接固件，实际 TX/RX 均为 2M，MTU 至少 153，采样率固定 250 Hz。链路自检镜像不能完成 STM32 配置。32.0.4 不兼容此路径。本绑定不自动重连。
 
 ``board.info.stm32`` 与 ``board.info.e73`` 分别给出各组件独立报告的版本、Git
 revision、dirty、状态和协议；``state`` 为 ``available``、``unsupported``、

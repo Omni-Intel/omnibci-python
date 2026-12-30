@@ -60,9 +60,9 @@ __all__ = [
 ]
 
 # Build contract for the core; every loaded extension must agree.
-__version__ = "0.4.0"
-SDK_VERSION = "0.5.7"
-SDK_REVISION = "63b1ea427d43f61bd9e97e7df05079f4e702a045"
+__version__ = "0.5.0"
+SDK_VERSION = "0.6.1"
+SDK_REVISION = "2d815deee8029e26843a583b4406c66606439e8f"
 _MODULES = {
     "eeg8": "_omnibci_eeg8",
     "eeg32": "_omnibci_eeg32",
@@ -380,19 +380,26 @@ def evaluate_odmp_boot_report_json(
     )
 
 
-def decode_frames(data: bytes, gains, device_type: str = "eeg8") -> dict:
+def decode_frames(
+    data: bytes, gains, device_type: str = "eeg8", is_ble: bool = False
+) -> dict:
     name = _device_type(device_type)
-    return _load(name).decode_frames(data, gains, name)
+    return _load(name).decode_frames(data, gains, name, is_ble)
 
 
-def decode_triggers_json(data: bytes) -> str:
-    return _load("eeg32").decode_triggers_json(data)
+def decode_triggers_json(
+    data: bytes, device_type: str = "eeg32", is_ble: bool = False
+) -> str:
+    name = _device_type(device_type)
+    return _load(name).decode_triggers_json(data, name, is_ble)
 
 
 class NativeTriggerController:
     @staticmethod
-    def connect(port: str, timeout: float):
-        return _load("trigger").NativeTriggerController.connect(port, timeout)
+    def connect(port: str, timeout: float, baud_rate: int = 10_000):
+        return _load("trigger").NativeTriggerController.connect(
+            port, timeout, baud_rate
+        )
 
     @staticmethod
     def available_ports() -> list[str]:

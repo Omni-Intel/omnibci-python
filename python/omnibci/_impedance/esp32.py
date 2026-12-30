@@ -201,6 +201,12 @@ def scan(
         raw_values: list[float | None] = [None] * 8
         open_mask = 0
         clipped_mask = 0
+        unmeasured_mask = 0
+        if firmware is not None:
+            if len(firmware) == 4:
+                estimates, opened, clipped, unmeasured_mask = firmware
+            else:
+                estimates, opened, clipped = firmware
 
         channels = (ch for ch in range(8) if effective_mask & (1 << ch))
         for index, channel in enumerate(channels):
@@ -222,10 +228,9 @@ def scan(
                 is_clipped = bool(result.clipped_mask & bit)
                 firmware_open = False
             else:
-                estimates, opened, clipped = firmware
                 raw_val = estimates[channel]
                 is_clipped = bool(clipped & bit)
-                firmware_open = bool(opened & bit)
+                firmware_open = bool((opened | unmeasured_mask) & bit)
             is_open = (
                 firmware_open
                 or is_clipped
@@ -250,6 +255,7 @@ def scan(
             open_mask=open_mask,
             clipped_mask=clipped_mask,
             open_threshold_kohm=open_threshold_kohm,
+            unmeasured_mask=unmeasured_mask,
         )
 
 

@@ -31,7 +31,7 @@ STM32 的 ``source_timestamp_us`` 保存 uint32 DRDY 设备微秒时间低 32 �
 * ``stop()`` 保留已接收而尚未读取的尾部样本；新的 ``start()`` 清空上次采集缓存。
 * Rust 接收队列最多容纳 128 批。消费过慢导致溢出时报告故障，不静默覆盖旧数据。
 
-硬件触发事件由 :py:meth:`omnibci.Board.read_triggers` 独立消费，不能只读取
+硬件触发事件由 :py:meth:`omnibci.Board.read_triggers` 独立消费（同时支持 EEG-8 固件 3.x 与 EEG-32），不能只读取
 EEG 而忽略事件队列。事件可能晚于锚点样本到达，应按 generation 和 sequence
 关联，保留重复码、code=0 及源时间。队列、溢出与 STOP/START 边界见 :doc:`trigger`。
 
@@ -80,12 +80,17 @@ Python 参数错误使用 ``ValueError`` 或 ``TypeError``。异常类型见 :do
 .. code-block:: python
 
    from pathlib import Path
-   from omnibci import decode_frames
+   from omnibci import decode_frames, decode_triggers
 
    raw = Path("capture.bin").read_bytes()
-   batch = decode_frames(raw, gains=(24,) * 8)
+   batch = decode_frames(raw, gains=(24,) * 8, transport="serial")
    print(batch.eeg_uv.shape)
 
-输入必须是原始串口协议字节流，增益应与采集时的实际配置一致。
+   # 解码 EEG-8 固件 3.x BLE V6 数据块（含可选硬件事件后缀）：
+   ble_raw = Path("ble_v6.bin").read_bytes()
+   ble_batch = decode_frames(ble_raw, device_type="eeg8", transport="ble")
+   ble_events = decode_triggers(ble_raw, device_type="eeg8", transport="ble")
+
+输入必须是原始协议字节流，增益应与采集时的实际配置一致。EEG-8 支持 ``sample_rate_hz`` 为 250/500/1000/2000 Hz 及 ``transport="serial"`` / ``"ble"``；EEG-32 支持 ``transport="serial"`` / ``"ble"`` / ``"esb"``。
 函数跳过 CRC 错误帧，丢弃末尾不完整帧；每次调用使用独立的解析器。
 离线批次的 ``generation`` 为 0。

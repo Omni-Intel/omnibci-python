@@ -4,13 +4,13 @@ build-backend = "maturin"
 
 [project]
 name = "omnibci-eeg8"
-version = "0.4.0"
+version = "0.5.0"
 description = "OmniBCI EEG-8 USB and BLE acquisition backend"
 readme = { text = "EEG-8 USB and BLE acquisition, impedance measurement and offline decoding. Install with `python -m pip install 'omnibci[eeg8]'` and use the public `omnibci` API.", content-type = "text/markdown" }
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["omnibci==0.4.0"]
+dependencies = ["omnibci==0.5.0"]
 
 [project.urls]
 Source = "https://github.com/Omni-Intel/omnibci-python"

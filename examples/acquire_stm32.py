@@ -16,6 +16,7 @@ def main():
         return
     with Board.connect(args.endpoint, device_type="eeg32", timeout=20) as board:
         print(board.info)
+        print("capabilities:", board.capabilities)
         print(board.get_config())
         board.start()
         batch = board.read(250, timeout=5)

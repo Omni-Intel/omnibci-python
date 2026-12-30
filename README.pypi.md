@@ -1,6 +1,16 @@
 # OmniBCI Python
 
-Acquire EEG samples from OmniBCI EEG-8 and EEG-32 boards, measure electrode impedance, and decode recorded frames into NumPy arrays. The Python API uses native drivers built with the OmniBCI Rust SDK.
+Acquire EEG samples from OmniBCI EEG-8 (V0/Legacy, V1, V2; firmware 0.x/2.x and unified 3.x ODDP/ODCP 2.0) and EEG-32 (V1, V1.2; H563 Control V1 & ODDP/ODCP 2.0) boards, measure electrode impedance, handle hardware trigger events, and decode recorded frames into NumPy arrays. The Python API uses native drivers built with the OmniBCI Rust SDK (0.6.1).
+
+## Compatibility
+
+| Hardware | Firmware & Transports | Sample Rates & Trigger Baud |
+| --- | --- | --- |
+| EEG-8 (V0/Legacy, V1, V2) | Firmware 0.x/2.x & unified 3.x (ODDP/ODCP 2.0) over USB CDC or BLE (V5/V6 with optional hardware events) | 250/500/1000 Hz; V2 USB up to 2000 Hz (fw 3.x), BLE up to 1000 Hz. Trigger: 10000 baud (V2), 1200 baud (V1), none (V0). |
+| EEG-32 (V1, V1.2) | H563 Control V1 & ODDP/ODCP 2.0 (32.11.0) over USB CDC, E73 BLE (0.10.0), or ESB Dongle (0.2.1/0.3.x/0.4.0) | 250/500/1000 Hz on USB & ESB; 250 Hz on E73 BLE. Trigger: 10000 baud. |
+| Standalone Trigger | External serial trigger controller | `TriggerController(..., baud_rate=10000)` default; `baud_rate=1200` for EEG-8-V1. |
+
+Experimental SDK targets (`bridge64`, `emg-ch585`) and live firmware update are not exposed in `omnibci-python`.
 
 ## Installation
 
@@ -18,17 +28,17 @@ EEG-32 onboard trigger events only require the EEG-32 driver. You can add driver
 
 OmniBCI provides CPython 3.11 ABI3 wheels for Windows, macOS, and Linux on x86-64 and ARM64. Linux wheels require glibc 2.28 or later. Check serial port permissions for USB and Bluetooth permissions for BLE.
 
-## Upgrading from 0.3.6 or 0.3.7
+## Upgrading from 0.3.x or 0.4.0
 
 Close any Python processes using the drivers. To keep all device features, run
 
 ```sh
 python -m pip install --upgrade "omnibci[all]"
 python -m pip check
-python -c "import omnibci as o; print(o.__version__, o.available_backends())"
+python -c "import omnibci as o; print(o.__version__, o.SDK_VERSION, o.available_backends())"
 ```
 
-Restart notebook kernels after upgrading. Discovery now returns `DeviceType.EEG8` or `DeviceType.EEG32`. The legacy inputs `"esp32"` and `"stm32"` still work. String endpoints and offline decoding default to EEG-8, so specify `device_type="eeg32"` for EEG-32.
+Restart notebook kernels after upgrading. Discovery returns `DeviceType.EEG8` or `DeviceType.EEG32` (legacy `"esp32"` and `"stm32"` inputs still work). Version 0.5.0 adds `Board.capabilities`, `Board.session_status`, `Board.enable_triggers()`, `Board.read_triggers()` on both EEG-8 and EEG-32, `DeviceInfo.peripheral_uuid`/`display_address`, `FrontendConfig(sample_rate_hz=2000)`, `decode_frames(..., transport="ble")`, `decode_triggers(..., device_type="eeg8", transport="ble")`, `TriggerController(..., baud_rate=1200)`, `ImpedanceScanResult.unmeasured_mask`, and a 12 s default `Board.configure()` timeout for ODCP.
 
 ## Read EEG-32 samples over USB
 

@@ -1,11 +1,18 @@
 # OmniBCI Python
 
-通过 Rust SDK 连接 ADS1299 采集设备，配置通道、读取 NumPy 数据、测量阻抗及处理 STM32 硬件触发事件。
+通过 Rust SDK（0.6.1）连接 ADS1299 采集设备，配置通道、读取 NumPy 数据、测量阻抗及处理 EEG-8 与 EEG-32 硬件触发事件。
 
-| 设备 | 连接方式 | 采样率 |
-| --- | --- | --- |
-| EEG-8（默认，ESP32） | USB CDC、BLE | 默认 250 Hz。Legacy/V1 固件 0.26.5 起支持切换至 500 或 1000 Hz，历史构建 0.27.0 仅支持 250 Hz。 |
-| EEG-32（STM32） | 板端 USB CDC、E73 BLE、ESB USB Dongle | 默认 250 Hz。500 或 1000 Hz 需配套固件，使用板端 USB 或 ESB。 |
+| 设备 | 硬件版本与固件 | 连接方式 | 采样率与触发 |
+| --- | --- | --- | --- |
+| EEG-8（默认，ESP32） | V0/Legacy、V1、V2；固件 0.x/2.x 及统一 3.x（ODDP/ODCP 2.0） | USB CDC、BLE（支持 V5 及 V6 含可选硬件事件） | 默认 250 Hz；Legacy/V1 0.26.5+ 与 3.x 支持 250/500/1000 Hz，V2 USB 在 3.x 下最高 2000 Hz、BLE 最高 1000 Hz。触发器：V2 用 10000 baud，V1 用 1200 baud，V0 无触发输入。 |
+| EEG-32（STM32） | V1、V1.2；H563 Control V1 与 ODDP/ODCP 2.0（32.11.0） | 板端 USB CDC、E73 BLE（0.10.0）、ESB USB Dongle（0.2.1/0.3.x/0.4.0） | USB 与 ESB 支持 250/500/1000 Hz，E73 BLE 直连 250 Hz。触发器：10000 baud。 |
+| 独立串口触发器 | 外部触发发送板 | 独立串口（非 Data CDC/DFU） | 默认 10000 baud（EEG-32 与 EEG-8-V2），EEG-8-V1 传 `baud_rate=1200`。 |
+
+## 0.5.0 新增与升级说明
+
+- **从 0.3.x / 0.4.0 升级**：关闭占用原生模块的 Python 进程后运行 `python -m pip install --upgrade "omnibci[all]"`（或按需指定后端 extra）。0.5.0 对齐 SDK `0.6.1`，核心与所有后端须保持同一版本。
+- **0.5.0 新增 API**：`Board.capabilities`（查询 `Esp32Capabilities` / `Stm32Capabilities`）、`Board.session_status`（`Esp32SessionStatus`）、`Board.enable_triggers()`、`Board.read_triggers()`（现同时支持 EEG-8 3.x 与 EEG-32）、`DeviceInfo.peripheral_uuid` / `DeviceInfo.display_address`（macOS BLE 占位地址回退）、`FrontendConfig(sample_rate_hz=2000)`、`decode_frames(..., transport="ble")`、`decode_triggers(..., device_type="eeg8", transport="ble")`、`TriggerController(..., baud_rate=1200)`、`ImpedanceScanResult.unmeasured_mask`，以及 `Board.configure()` 默认超时调整为 12 秒以适配 ODCP 协商。
+- **未公开/实验性边界**：SDK 中的 `bridge64`、`emg-ch585` 以及在线固件升级（live firmware update）未在 `omnibci-python` 公开暴露。
 
 ## 安装
 
@@ -92,7 +99,7 @@ with Board.connect("serial://COM5") as board:
 from omnibci import Board
 
 for device in Board.discover(transport="ble", timeout=10):
-    print(device.name, device.endpoint, device.rssi_dbm)
+    print(device.name, device.display_address, device.endpoint, device.rssi_dbm)
 
 # 在返回的候选中选择目标设备
 devices = Board.discover(transport="ble", timeout=10)
@@ -130,7 +137,7 @@ with Board.connect("serial://COM5") as board:
 | `bias_mask` | BIAS 通道选择，必须是已启用通道的子集 |
 | `srb2_mask` | SRB2 通道选择，必须是已启用通道的子集；SRB1 模式下可保留非零选择，实际开关由参考模式控制 |
 | `gains` | 8 个增益，允许 1、2、4、6、8、12、24 |
-| `sample_rate_hz` | 采样率，支持的档位取决于固件，见上方设备表 |
+| `sample_rate_hz` | 采样率，支持 250、500、1000 或 2000 Hz（2000 Hz 仅限 EEG-8-V2 USB 固件 3.x），可用档位以 `board.capabilities` 为准 |
 | `verified` | SDK 返回的硬件配置确认标记，发送配置时忽略此字段 |
 
 ## 数据与读取语义
@@ -153,7 +160,7 @@ with Board.connect("serial://COM5") as board:
 | `sample_time_s` | 由 sample_indices / sample_rate_hz 计算的相对时间 |
 | `received_at` | 主机 `time.monotonic()` 时间轴上的近似 SDK 交付时间；合批时取最后一批，非硬件采样时间 |
 
-表中 C 为 8（EEG-8）或 32（EEG-32），S 为 3 或 12。源时间不可用时值为 0、掩码为 false；0 配合 true 是合法回绕值，相邻差值按模 `2^32` 计算。EEG-32 硬件事件通过 `board.read_triggers()` 独立读取，不能只读 EEG 而忽略事件队列，见[触发指南](docs/trigger.rst)。
+表中 C 为 8（EEG-8）或 32（EEG-32），S 为 3 或 12。源时间不可用时值为 0、掩码为 false；0 配合 true 是合法回绕值，相邻差值按模 `2^32` 计算。EEG-8（固件 3.x）与 EEG-32 硬件事件均通过 `board.enable_triggers()` / `board.read_triggers()` 独立读取，不能只读 EEG 而忽略事件队列，见[触发指南](docs/trigger.rst)。
 
 `stop()` 保留已接收但尚未读取的尾部样本；新的 `start()` 清空上一次采集缓存。Rust 队列有界（128 批），消费过慢导致溢出时会报告故障，不静默覆盖旧数据。
 
@@ -218,7 +225,8 @@ def inspect_ble(selected):
 from omnibci import TriggerController
 print(TriggerController.available_ports())  # candidates, not verified generators
 with TriggerController.connect("COM23", timeout=1.0) as trigger:
-    trigger.send(7)  # integer code 0..255; 10000 baud, 8N1
+    trigger.send(7)  # integer code 0..255; 10000 baud (EEG-32 / EEG-8-V2), 8N1
+# EEG-8-V1 使用 1200 baud：TriggerController.connect("COM23", baud_rate=TriggerController.EEG8_V1_BAUD_RATE)
 ```
 
 发送成功只表示主机完成写入，设备是否收到事件需单独核对。允许重复发送同一码值或发送 0。写入失败或退出上下文时会关闭串口。

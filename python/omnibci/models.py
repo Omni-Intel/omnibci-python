@@ -15,6 +15,34 @@ from .config import (
     _device_type,
 )
 
+_ZERO_BLE_ADDRESS = "00:00:00:00:00:00"
+_BROADCAST_BLE_ADDRESS = "ff:ff:ff:ff:ff:ff"
+_NIL_UUID = "00000000-0000-0000-0000-000000000000"
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _is_placeholder_ble_address(address: str) -> bool:
+    trimmed = address.strip()
+    return (
+        not trimmed
+        or trimmed == _ZERO_BLE_ADDRESS
+        or trimmed.lower() == _BROADCAST_BLE_ADDRESS
+    )
+
+
+def _ble_peripheral_uuid(key: str, address: str) -> str | None:
+    if not _is_placeholder_ble_address(address) and address != key:
+        return None
+    if key.startswith("PeripheralId(") and key.endswith(")"):
+        candidate = key[len("PeripheralId(") : -1]
+    else:
+        candidate = key
+    if _UUID_RE.match(candidate) and candidate != _NIL_UUID:
+        return candidate
+    return None
+
 
 @dataclass(frozen=True)
 class DeviceInfo:
@@ -24,14 +52,35 @@ class DeviceInfo:
     address: str
     rssi_dbm: int | None = None
     device_type: DeviceTypeLike = DeviceType.EEG8
+    peripheral_uuid: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "device_type", _device_type(self.device_type))
+        if self.transport == "ble" and self.peripheral_uuid is None:
+            object.__setattr__(
+                self, "peripheral_uuid", _ble_peripheral_uuid(self.id, self.address)
+            )
 
     def __setstate__(self, state: dict) -> None:
         # Pickle bypasses __init__, and 0.3.x stored the MCU name as a string.
         self.__dict__.update(state)
+        if "peripheral_uuid" not in self.__dict__:
+            self.__dict__["peripheral_uuid"] = None
         self.__post_init__()
+
+    @property
+    def ble_peripheral_uuid(self) -> str | None:
+        return self.peripheral_uuid if self.transport == "ble" else None
+
+    @property
+    def display_address(self) -> str | None:
+        if self.transport == "ble":
+            if self.peripheral_uuid:
+                return f"ID {self.peripheral_uuid[:8]}"
+            if not _is_placeholder_ble_address(self.address):
+                return self.address
+            return None
+        return self.address or None
 
     @property
     def endpoint(self) -> str:
@@ -240,7 +289,7 @@ class DeviceMetadata:
         # An MCU or firmware version alone cannot distinguish board revisions.
         hardware = value["hardware"]
         mcu = re.match(r"(ESP32-C3|STM32H563)\b", hardware)
-        model = re.search(r"\b(?:OmniBCI-8CH|EEG-(?:8|32)-V\d+)\b", hardware)
+        model = re.search(r"\b(?:OmniBCI-8CH|EEG-(?:8|32)-V\d+(?:\.\d+)*)\b", hardware)
         return cls(
             device_type=device_type,
             model=value.get("model") or (model.group() if model else None),
@@ -310,6 +359,130 @@ class ImpedanceScanResult:
     open_mask: int
     clipped_mask: int
     open_threshold_kohm: float = impedance.ESP32_SCAN_OPEN_KOHM
+    unmeasured_mask: int = 0
+
+
+@dataclass(frozen=True)
+class Esp32ImpedanceCapability:
+    odcp_scan: bool
+    odcp_continuous: bool
+    srb1: bool
+    srb2: bool
+    dynamic_bias: bool
+    legacy_b0: bool
+    legacy_a9: bool
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> Esp32ImpedanceCapability:
+        return cls(
+            odcp_scan=value["odcp_scan"],
+            odcp_continuous=value["odcp_continuous"],
+            srb1=value["srb1"],
+            srb2=value["srb2"],
+            dynamic_bias=value["dynamic_bias"],
+            legacy_b0=value["legacy_b0"],
+            legacy_a9=value["legacy_a9"],
+        )
+
+
+@dataclass(frozen=True)
+class Esp32Capabilities:
+    board: str
+    board_id: int | None
+    uid: str | None
+    protocol_mode: str
+    writable: bool
+    channels: int
+    sample_rates: tuple[int, ...]
+    gains: tuple[int, ...]
+    per_channel_gain: bool
+    srb2_supported: bool
+    input_modes: tuple[str, ...]
+    bias_modes: tuple[str, ...]
+    live_loff: bool
+    impedance: Esp32ImpedanceCapability
+    trigger_input: bool
+    trigger_usb: bool
+    trigger_ble: bool
+    ble_codecs: tuple[str, ...]
+    ble_format_eeg: str | None
+    ble_format_triggers: str | None
+
+    def ble_format(self, *, events: bool = False) -> str | None:
+        return self.ble_format_triggers if events else self.ble_format_eeg
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> Esp32Capabilities:
+        return cls(
+            board=value["board"],
+            board_id=value.get("board_id"),
+            uid=value.get("uid"),
+            protocol_mode=value["protocol_mode"],
+            writable=value["writable"],
+            channels=value["channels"],
+            sample_rates=tuple(value["sample_rates"]),
+            gains=tuple(value["gains"]),
+            per_channel_gain=value["per_channel_gain"],
+            srb2_supported=value["srb2_supported"],
+            input_modes=tuple(value["input_modes"]),
+            bias_modes=tuple(value["bias_modes"]),
+            live_loff=value["live_loff"],
+            impedance=Esp32ImpedanceCapability._from_wire(value["impedance"]),
+            trigger_input=value["trigger_input"],
+            trigger_usb=value["trigger_usb"],
+            trigger_ble=value["trigger_ble"],
+            ble_codecs=tuple(value["ble_codecs"]),
+            ble_format_eeg=value.get("ble_format_eeg"),
+            ble_format_triggers=value.get("ble_format_triggers"),
+        )
+
+
+@dataclass(frozen=True)
+class Esp32SessionStatus:
+    owned: bool
+    lease_seconds: int | None
+    device_state: str
+    config_revision: int | None
+    active_epoch: int | None
+    active_task: str | None
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> Esp32SessionStatus:
+        return cls(
+            owned=value["owned"],
+            lease_seconds=value.get("lease_seconds"),
+            device_state=value["device_state"],
+            config_revision=value.get("config_revision"),
+            active_epoch=value.get("active_epoch"),
+            active_task=value.get("active_task"),
+        )
+
+
+@dataclass(frozen=True)
+class Stm32Capabilities:
+    route: str
+    table_revisions: tuple[int, ...]
+    sample_rates: tuple[int, ...]
+    impedance_scan: bool
+    impedance_continuous: bool
+    live_loff: bool
+    battery_voltage: bool
+    sd_status: bool
+    sd_control: bool
+
+    @classmethod
+    def _from_wire(cls, value: dict) -> Stm32Capabilities:
+        return cls(
+            route=value["route"],
+            table_revisions=tuple(value["table_revisions"]),
+            sample_rates=tuple(value["sample_rates"]),
+            impedance_scan=value["impedance_scan"],
+            impedance_continuous=value["impedance_continuous"],
+            live_loff=value["live_loff"],
+            battery_voltage=value["battery_voltage"],
+            sd_status=value["sd_status"],
+            sd_control=value["sd_control"],
+        )
 
 
 @dataclass(frozen=True)

@@ -117,7 +117,7 @@ def test_firmware_scan_respects_enabled_subset_threshold_and_callbacks():
     def firmware(mask, series_kohm, timeout):
         assert fake.state == "ready"
         fake.calls.append(("board_scan", (mask, series_kohm, timeout)))
-        return ([12.5, 9.0, 300.0, None, None, 6.0, None, 2.0], 0x08, 0x10)
+        return ([12.5, 9.0, 300.0, None, None, 6.0, None, 2.0], 0x08, 0x10, 0x00)
 
     fake.scan_impedance_esp32 = firmware
     result = board.scan_impedance_esp32(

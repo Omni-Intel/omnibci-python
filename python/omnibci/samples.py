@@ -158,14 +158,25 @@ class PartialReadError(_native.DeviceTimeoutError):
         )
 
 
+def _validate_decode_transport(transport: str, device_type: DeviceType) -> bool:
+    if transport not in ("serial", "ble", "esb"):
+        raise ValueError("transport must be serial, ble, or esb")
+    if transport == "esb" and device_type != DeviceType.EEG32:
+        raise ValueError(
+            "transport='esb' requires device_type='eeg32' (legacy: 'stm32')"
+        )
+    return transport == "ble" and device_type == DeviceType.EEG8
+
+
 def decode_frames(
     data: bytes,
     *,
     gains: tuple[int, ...] | None = None,
     device_type: DeviceTypeLike = DeviceType.EEG8,
-    sample_rate_hz: Literal[250, 500, 1000] | None = None,
+    sample_rate_hz: Literal[250, 500, 1000, 2000] | None = None,
+    transport: Literal["serial", "ble", "esb"] = "serial",
 ) -> SampleBatch:
-    """Decode a complete raw serial buffer using the SDK, without touching hardware.
+    """Decode a complete raw buffer using the SDK, without touching hardware.
 
     Not a streaming parser: trailing partial frames are not retained between calls.
     CRC-invalid frames are skipped by the SDK. Suitable for complete captured buffers.
@@ -174,6 +185,7 @@ def decode_frames(
     sample_rate_hz for captures above 250 Hz.
     """
     device_type = _device_type(device_type)
+    is_ble = _validate_decode_transport(transport, device_type)
     if sample_rate_hz is not None:
         if device_type != DeviceType.EEG8:
             raise ValueError("STM32 sample rate is encoded in the frame")
@@ -182,7 +194,7 @@ def decode_frames(
     config = config_type() if gains is None else config_type(gains=gains)
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
-    packed = _native.decode_frames(data, config.gains, device_type)
+    packed = _native.decode_frames(data, config.gains, device_type, is_ble)
     if sample_rate_hz is not None:
         packed["sample_rate_hz"] = sample_rate_hz
     return SampleBatch._from_wire(packed)
@@ -191,7 +203,7 @@ def decode_frames(
 def _trigger_events(value: dict) -> tuple[TriggerEvent, ...]:
     return tuple(
         TriggerEvent(
-            value["generation"],
+            e.get("generation", value["generation"]),
             e["code"],
             e["sequence"],
             e["source_timestamp_ms"],
@@ -201,6 +213,17 @@ def _trigger_events(value: dict) -> tuple[TriggerEvent, ...]:
     )
 
 
-def decode_triggers(data: bytes) -> tuple[TriggerEvent, ...]:
-    """Decode complete STM32 trigger packets offline; timestamps remain integers."""
-    return _trigger_events(json.loads(_native.decode_triggers_json(data)))
+def decode_triggers(
+    data: bytes,
+    *,
+    device_type: DeviceTypeLike = DeviceType.EEG32,
+    transport: Literal["serial", "ble", "esb"] = "serial",
+) -> tuple[TriggerEvent, ...]:
+    """Decode complete trigger packets offline; timestamps remain integers."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    device_type = _device_type(device_type)
+    is_ble = _validate_decode_transport(transport, device_type)
+    return _trigger_events(
+        json.loads(_native.decode_triggers_json(data, device_type, is_ble))
+    )
