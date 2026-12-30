@@ -1,5 +1,6 @@
 //! Convert SDK sample batches and trigger events to Python wire data.
 use crate::error::TransportError;
+use omnibci_sdk::montage::ResolvedMontage;
 use omnibci_sdk::session::Samples;
 use pyo3::{
     prelude::*,
@@ -10,6 +11,7 @@ pub(crate) fn pack_samples<'py>(
     py: Python<'py>,
     samples: Samples,
     width: usize,
+    montage: Option<&ResolvedMontage>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let output = PyDict::new(py);
     let n = samples.frames.len();
@@ -73,6 +75,11 @@ pub(crate) fn pack_samples<'py>(
         "received_age_s",
         samples.received_at.elapsed().as_secs_f64(),
     )?;
+    if let Some(montage) = montage {
+        let montage_json = serde_json::to_string(montage)
+            .map_err(|err| TransportError::new_err(err.to_string()))?;
+        output.set_item("montage_json", montage_json)?;
+    }
     Ok(output)
 }
 

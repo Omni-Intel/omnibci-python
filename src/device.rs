@@ -1,5 +1,11 @@
 //! Python ownership and GIL boundaries for managed SDK sessions.
-use crate::{config::metadata_json, duration, error::map_error, samples::pack_samples};
+use crate::{
+    config::metadata_json,
+    duration,
+    error::{ConfigurationError, map_error, map_montage_error},
+    montage::{parse_selection_json, parse_signal_kind},
+    samples::pack_samples,
+};
 #[cfg(feature = "eeg32")]
 use crate::{config::stm32_config, esb, samples::triggers_json};
 #[cfg(feature = "eeg8")]
@@ -7,13 +13,17 @@ use crate::{
     config::{esp32_config, esp32_mask},
     samples::trigger_batches_json,
 };
+use omnibci_sdk::montage::{MontageError, MontageSelection, ResolvedMontage, SignalKind};
 #[cfg(feature = "eeg8")]
 use omnibci_sdk::session::Device;
 #[cfg(feature = "eeg32")]
 use omnibci_sdk::session::Stm32Device;
 use omnibci_sdk::session::{Error, Samples};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[cfg(feature = "eeg8")]
 use std::time::Instant;
@@ -58,17 +68,76 @@ impl Backend {
             Self::Stm32(d) => d.close(timeout),
         }
     }
-    fn read(&mut self, timeout: Duration) -> Result<Samples, Error> {
+    fn read(&mut self, timeout: Duration) -> Result<(Samples, Arc<ResolvedMontage>), Error> {
         match self {
             // Board serializes the complete measurement transaction. Keep its
             // existing read path while consuming the SDK's isolated LOFF queue.
             #[cfg(feature = "eeg8")]
             Self::Esp32(d) => match d.snapshot().measurement {
-                omnibci_sdk::session::MeasurementState::Idle => d.read(timeout),
-                _ => d.read_impedance(timeout),
+                omnibci_sdk::session::MeasurementState::Idle => {
+                    let ms = d.read_with_montage(timeout)?;
+                    Ok((ms.samples, ms.montage))
+                }
+                _ => Ok((d.read_impedance(timeout)?, d.montage())),
             },
             #[cfg(feature = "eeg32")]
-            Self::Stm32(d) => d.read(timeout),
+            Self::Stm32(d) => {
+                let ms = d.read_with_montage(timeout)?;
+                Ok((ms.samples, ms.montage))
+            }
+        }
+    }
+    fn available_montages_json(&self) -> Result<String, serde_json::Error> {
+        let summaries = match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.available_montages(),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.available_montages(),
+        };
+        serde_json::to_string(&summaries)
+    }
+    fn montage_json(&self) -> Result<String, serde_json::Error> {
+        let resolved = match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.montage(),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.montage(),
+        };
+        serde_json::to_string(resolved.as_ref())
+    }
+    fn set_montage(
+        &mut self,
+        selection: MontageSelection,
+    ) -> Result<Arc<ResolvedMontage>, MontageError> {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.set_montage(selection),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.set_montage(selection),
+        }
+    }
+    fn channel_index(&self, name: &str) -> Result<usize, MontageError> {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.channel_index(name),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.channel_index(name),
+        }
+    }
+    fn channel_index_by_physical(&self, physical_channel: usize) -> Result<usize, MontageError> {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.montage().channel_index_by_physical(physical_channel),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.montage().channel_index_by_physical(physical_channel),
+        }
+    }
+    fn indices_by_kind(&self, kind: SignalKind) -> Vec<usize> {
+        match self {
+            #[cfg(feature = "eeg8")]
+            Self::Esp32(d) => d.indices_by_kind(kind),
+            #[cfg(feature = "eeg32")]
+            Self::Stm32(d) => d.indices_by_kind(kind),
         }
     }
     fn configure(&mut self, json: &str, timeout: Duration) -> Result<(), Error> {
@@ -404,8 +473,40 @@ impl NativeDevice {
     }
     fn read<'py>(&self, py: Python<'py>, timeout: f64) -> PyResult<Bound<'py, PyDict>> {
         let timeout = duration(timeout)?;
-        let (samples, width) = self.with(py, |d| Ok((d.read(timeout)?, d.width())))?;
-        pack_samples(py, samples, width)
+        let ((samples, montage), width) = self.with(py, |d| Ok((d.read(timeout)?, d.width())))?;
+        pack_samples(py, samples, width, Some(montage.as_ref()))
+    }
+    fn available_montages_json(&self, py: Python<'_>) -> PyResult<String> {
+        let result = self.with(py, |d| Ok(d.available_montages_json()))?;
+        result.map_err(|err| ConfigurationError::new_err(err.to_string()))
+    }
+    fn montage_json(&self, py: Python<'_>) -> PyResult<String> {
+        let result = self.with(py, |d| Ok(d.montage_json()))?;
+        result.map_err(|err| ConfigurationError::new_err(err.to_string()))
+    }
+    fn set_montage_json(&self, py: Python<'_>, selection_json: &str) -> PyResult<String> {
+        let selection = parse_selection_json(selection_json)?;
+        let resolved = self
+            .with(py, |d| Ok(d.set_montage(selection)))?
+            .map_err(map_montage_error)?;
+        serde_json::to_string(resolved.as_ref())
+            .map_err(|err| ConfigurationError::new_err(err.to_string()))
+    }
+    fn channel_index(&self, py: Python<'_>, name: &str) -> PyResult<usize> {
+        self.with(py, |d| Ok(d.channel_index(name)))?
+            .map_err(map_montage_error)
+    }
+    fn channel_index_by_physical(
+        &self,
+        py: Python<'_>,
+        physical_channel: usize,
+    ) -> PyResult<usize> {
+        self.with(py, |d| Ok(d.channel_index_by_physical(physical_channel)))?
+            .map_err(map_montage_error)
+    }
+    fn indices_by_kind(&self, py: Python<'_>, kind: &str) -> PyResult<Vec<usize>> {
+        let kind = parse_signal_kind(kind)?;
+        self.with(py, |d| Ok(d.indices_by_kind(kind)))
     }
 }
 

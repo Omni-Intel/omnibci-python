@@ -94,7 +94,15 @@ pub(crate) fn decode_frames<'py>(
             sample_rate_hz,
         })
     })?;
-    pack_samples(py, samples, width)
+    let topology = match width {
+        #[cfg(feature = "eeg32")]
+        32 => omnibci_sdk::montage::DeviceTopology::stm32(),
+        #[cfg(feature = "eeg8")]
+        8 => omnibci_sdk::montage::DeviceTopology::esp32(),
+        _ => unreachable!("validated device width"),
+    };
+    let montage = omnibci_sdk::montage::ResolvedMontage::raw(&topology);
+    pack_samples(py, samples, width, Some(&montage))
 }
 
 #[pyfunction]

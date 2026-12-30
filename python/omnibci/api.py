@@ -66,6 +66,13 @@ from .models import (
     TriggerTiming,
     UsbInspection,
 )
+from .montage import (
+    ChannelInfo,
+    MontageSpec,
+    MontageSummary,
+    ResolvedMontage,
+    _selection_to_json,
+)
 from .rate_pilot import UsbRateReport
 from .samples import (
     PartialReadError,
@@ -271,6 +278,67 @@ class Board:
         with self._lock:
             self._ensure_open()
             self._device.enable_triggers(enabled)
+
+    def available_montages(self) -> tuple[MontageSummary, ...]:
+        """Return compatible montages for this board, starting with Raw."""
+        with self._lock:
+            self._ensure_open()
+            raw = json.loads(self._device.available_montages_json())
+            return tuple(MontageSummary._from_wire(item) for item in raw)
+
+    def set_montage(self, selection: str | MontageSpec) -> ResolvedMontage:
+        """Select the active montage ('raw', 'auto', id, or MontageSpec)."""
+        payload = _selection_to_json(selection)
+        with self._lock:
+            self._ensure_open()
+            raw = json.loads(self._device.set_montage_json(payload))
+            return ResolvedMontage._from_wire(raw)
+
+    @property
+    def montage(self) -> ResolvedMontage:
+        """Active resolved montage for this board."""
+        with self._lock:
+            self._ensure_open()
+            return ResolvedMontage._from_wire(json.loads(self._device.montage_json()))
+
+    @property
+    def channels(self) -> tuple[ChannelInfo, ...]:
+        """Resolved channel metadata in physical sample-column order."""
+        return self.montage.channels
+
+    @property
+    def channel_names(self) -> tuple[str, ...]:
+        """Effective channel names in physical sample-column order."""
+        return self.montage.channel_names
+
+    @property
+    def physical_channel_names(self) -> tuple[str, ...]:
+        """Physical channel names (CH1..CHn) in sample-column order."""
+        return self.montage.physical_channel_names
+
+    def channel_index(self, name: str) -> int:
+        """Look up the 0-based sample column index by electrode or physical name."""
+        if not isinstance(name, str):
+            raise TypeError("name must be str")
+        with self._lock:
+            self._ensure_open()
+            return self._device.channel_index(name)
+
+    def channel_index_by_physical(self, physical_channel: int) -> int:
+        """Look up the 0-based sample column index by 1-based physical channel number."""
+        if isinstance(physical_channel, bool) or not isinstance(physical_channel, int):
+            raise TypeError("physical_channel must be int")
+        with self._lock:
+            self._ensure_open()
+            return self._device.channel_index_by_physical(physical_channel)
+
+    def indices_by_kind(self, kind: str) -> tuple[int, ...]:
+        """Return all 0-based sample column indices matching ``kind``."""
+        if not isinstance(kind, str):
+            raise TypeError("kind must be str")
+        with self._lock:
+            self._ensure_open()
+            return tuple(self._device.indices_by_kind(kind))
 
     def get_config(self) -> FrontendConfig | Stm32Config:
         """Return the SDK's last confirmed hardware configuration."""

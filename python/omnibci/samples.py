@@ -19,6 +19,7 @@ from .config import (
     _device_type,
 )
 from .models import TriggerEvent, TriggerTiming
+from .montage import ResolvedMontage
 
 
 @dataclass(frozen=True, eq=False)
@@ -37,6 +38,7 @@ class SampleBatch:
     received_at: float
     source_timestamp_us: NDArray[np.uint32] | None = None
     source_timestamp_valid: NDArray[np.bool_] | None = None
+    montage: ResolvedMontage | None = None
 
     def __post_init__(self):
         n = len(self.sequence)
@@ -66,6 +68,7 @@ class SampleBatch:
             self.received_at,
             self.source_timestamp_us[start:stop],
             self.source_timestamp_valid[start:stop],
+            self.montage,
         )
 
     @classmethod
@@ -90,6 +93,12 @@ class SampleBatch:
                 raise ValueError("inconsistent sample buffer lengths")
         except (ValueError, TypeError, KeyError) as error:
             raise _native.TransportError("invalid sample buffers") from error
+        montage_raw = data.get("montage_json")
+        montage = (
+            ResolvedMontage._from_wire(json.loads(montage_raw))
+            if montage_raw is not None
+            else None
+        )
         return cls(
             *arrays,
             data["generation"],
@@ -97,6 +106,7 @@ class SampleBatch:
             time.monotonic() - data["received_age_s"],
             np.frombuffer(data.get("source_timestamp_us", bytes(n * 4)), dtype="<u4"),
             np.frombuffer(data.get("source_timestamp_valid", bytes(n)), dtype="?"),
+            montage,
         )
 
 
@@ -145,6 +155,7 @@ def _combine(batches: list[SampleBatch]) -> SampleBatch | None:
             np.concatenate([b.source_timestamp_valid for b in batches]).tobytes(),
             dtype="?",
         ),
+        first.montage,
     )
 
 
@@ -198,7 +209,14 @@ def decode_frames(
     packed = _native.decode_frames(data, config.gains, device_type, is_ble)
     if sample_rate_hz is not None:
         packed["sample_rate_hz"] = sample_rate_hz
-    return SampleBatch._from_wire(packed)
+    batch = SampleBatch._from_wire(packed)
+    if batch.montage is None:
+        object.__setattr__(
+            batch,
+            "montage",
+            ResolvedMontage._raw(32 if device_type == DeviceType.EEG32 else 8),
+        )
+    return batch
 
 
 def _trigger_events(value: dict) -> tuple[TriggerEvent, ...]:

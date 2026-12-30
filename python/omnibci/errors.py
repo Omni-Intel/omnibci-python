@@ -21,6 +21,18 @@ class ConfigurationError(OmniBCIError):
     """The device cannot apply the requested configuration."""
 
 
+class ChannelLookupError(ConfigurationError):
+    """A montage channel lookup failed."""
+
+
+class ChannelNotFoundError(ChannelLookupError):
+    """No channel matched the requested name or physical channel number."""
+
+
+class AmbiguousChannelError(ChannelLookupError):
+    """Multiple channels matched the requested name."""
+
+
 class DisconnectedError(OmniBCIError):
     """The connection is closed or was lost."""
 

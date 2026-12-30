@@ -15,8 +15,8 @@ license = "BSD-3-Clause"
 
 [features]
 default = ["eeg8", "eeg32", "trigger"]
-eeg8 = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/esp32", "dep:serde", "dep:serde_json"]
-eeg32 = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/e73-ble", "dep:serde", "dep:serde_json"]
+eeg8 = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/esp32", "omnibci-sdk/montage", "dep:serde", "dep:serde_json"]
+eeg32 = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/e73-ble", "omnibci-sdk/montage", "dep:serde", "dep:serde_json"]
 trigger = ["dep:pyo3", "dep:omnibci-sdk", "omnibci-sdk/trigger"]
 
 [dependencies]

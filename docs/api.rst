@@ -177,6 +177,48 @@ Board
       在 EEG-32 上须处于 ``ready`` 状态且仅接受 ``enabled=True``（传入 ``False`` 抛出
       :py:exc:`ConfigurationError`）。
 
+   .. py:method:: available_montages() -> tuple[MontageSummary, ...]
+
+      返回与当前设备拓扑兼容的电极导联（Montage）列表，首项固定为 ``raw``。
+
+   .. py:method:: set_montage(selection: str | MontageSpec) -> ResolvedMontage
+
+      切换当前会话的电极导联（接受 ``"raw"``、``"auto"``、内置/自定义 ID 或 :py:class:`MontageSpec`）。
+      须在停止采集时调用；采集中调用抛出 :py:exc:`InvalidStateError`。
+
+   .. py:property:: montage
+      :type: ResolvedMontage
+
+      当前会话生效的解析后电极导联快照。
+
+   .. py:property:: channels
+      :type: tuple[ChannelInfo, ...]
+
+      按物理采样列顺序排列的解析后通道元数据。
+
+   .. py:property:: channel_names
+      :type: tuple[str, ...]
+
+      按物理采样列顺序排列的有效通道名称（映射后的电极名或原始通道名）。
+
+   .. py:property:: physical_channel_names
+      :type: tuple[str, ...]
+
+      按物理采样列顺序排列的物理通道名称（如 ``CH1`` 至 ``CH32``）。
+
+   .. py:method:: channel_index(name: str) -> int
+
+      按电极名或物理通道名（不区分 ASCII 大小写）查找 0 基采样列索引。
+      未找到抛出 :py:exc:`ChannelNotFoundError`，存在歧义抛出 :py:exc:`AmbiguousChannelError`。
+
+   .. py:method:: channel_index_by_physical(physical_channel: int) -> int
+
+      按 1 基物理通道号查找 0 基采样列索引。未找到抛出 :py:exc:`ChannelNotFoundError`。
+
+   .. py:method:: indices_by_kind(kind: str) -> tuple[int, ...]
+
+      返回所有信号类型匹配 ``kind``（如 ``"EEG"``、``"EOG"``）的 0 基采样列索引。
+
    .. py:method:: read_triggers() -> tuple[TriggerEvent, ...]
 
       取走当前已排队的 EEG-8（固件 3.x）或 EEG-32 硬件事件，不等待新事件；没有事件时返回空元组。
@@ -702,6 +744,12 @@ SampleBatch
       bool，形状 ``(N,)``，标记对应源时间字段是否可用，不保证其为 DRDY 时间；STM32 和 ESP32 帧均可为 True。
       由 SDK 返回时，两个源时间数组与其他样本数组一样只读，并随合批、切片保留。
 
+   .. py:attribute:: montage
+      :type: ResolvedMontage | None
+
+      该批次冻结的解析后电极导联快照。实时采集随 ``start()`` 冻结，离线 :py:func:`decode_frames` 默认为对应通道数的 Raw 导联；
+      切片与合批均保留此快照。``eeg_uv`` 的形状 ``(N, C)`` 和物理列顺序永远不会因切换导联而改变。
+
    .. py:method:: __len__() -> int
 
       支持 ``len(batch)``，返回样本数。
@@ -936,6 +984,70 @@ Snapshot
 .. py:exception:: ConfigurationError
 
    继承 :py:exc:`OmniBCIError`，设备配置错误。
+
+.. py:exception:: ChannelLookupError
+
+   继承 :py:exc:`ConfigurationError`，导联通道查找失败基类。
+
+.. py:exception:: ChannelNotFoundError
+
+   继承 :py:exc:`ChannelLookupError`，未找到匹配的电极名或物理通道号。
+
+.. py:exception:: AmbiguousChannelError
+
+   继承 :py:exc:`ChannelLookupError`，名称匹配到多个通道存在歧义。
+
+电极导联（Montage）
+-------------------
+
+.. py:class:: ScalpPos(x: float, y: float)
+
+   归一化二维头皮坐标（``[-1.0, 1.0]``），不可变数据类。
+
+.. py:class:: WiringInfo(designator: str | None = None, plug: str | None = None, pin: int | None = None, ain: str | None = None)
+
+   可选板级/接插件走线元数据，不可变数据类。
+
+.. py:class:: MarkerSpec(role: str, electrode: str, pos: ScalpPos | None = None, note: str | None = None)
+
+   非采样电极标记（如 ``REF``、``BIAS``、``GND``），不可变数据类。
+
+.. py:class:: ChannelInfo(index: int, physical_channel: int, physical_name: str, name: str, electrode: str | None, mapped: bool, kind: str, position: ScalpPos | None, ref_electrode: str | None, wiring: WiringInfo | None, bdf_label: str)
+
+   单个采样列的解析后通道元数据，不可变数据类。
+
+.. py:class:: MontageSummary(id: str, name: str, channel_count: int, origin: str, revision: str | None = None, description: str | None = None, has_positions: bool = False)
+
+   可选导联的轻量摘要，不可变数据类。
+
+.. py:class:: DeviceTopology(target: str, channel_count: int, physical_channels: tuple[int, ...] = (), base_labels: tuple[str, ...] = (), base_kinds: tuple[str, ...] = (), is_offset_slot: bool = False, is_external_stream: bool = False)
+
+   用于离线导联解析的硬件或流拓扑描述，不可变数据类。提供 ``stm32()``、``e73_ble_32()``、``esp32()`` 与 ``emg_8ch()`` 工厂方法。
+
+.. py:class:: MontageSpec(schema, id, name, channel_count, targets, mapping_policy, markers, display_order, channels, revision=None, description=None)
+
+   经 SDK 校验的导联规范（``omni_montage_v1``），不可变数据类。
+
+   .. py:classmethod:: from_toml(text: str) -> MontageSpec
+
+      解析并校验 TOML 导联配置文本。
+
+   .. py:method:: resolve(topology: DeviceTopology) -> ResolvedMontage
+
+      针对指定 :py:class:`DeviceTopology` 解析导联。
+
+.. py:class:: ResolvedMontage(id, name, origin, selection_origin, channels, markers, display_order, revision=None, description=None)
+
+   绑定到会话与样本批次的不可变解析后导联快照。提供 ``channel_names``、``physical_channel_names`` 属性，
+   以及 ``channel_index(name)``、``channel_index_by_physical(physical_channel)`` 与 ``indices_by_kind(kind)`` 方法。
+
+.. py:function:: list_montages() -> tuple[MontageSummary, ...]
+
+   列出所有内置导联摘要。
+
+.. py:function:: get_montage(montage_id: str) -> MontageSpec
+
+   按 ID 获取内置导联规范；未知 ID 抛出 :py:exc:`ConfigurationError`。
 
 .. py:exception:: DisconnectedError
 

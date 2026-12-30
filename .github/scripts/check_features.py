@@ -7,8 +7,8 @@ from pathlib import Path
 from ci_gate import project_version
 
 EXPECTED = {
-    "eeg8": {"esp32"},
-    "eeg32": {"stm32", "e73-ble"},
+    "eeg8": {"esp32", "montage"},
+    "eeg32": {"stm32", "e73-ble", "montage"},
     "trigger": {"trigger"},
 }
 
