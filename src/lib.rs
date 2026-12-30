@@ -20,6 +20,8 @@ mod inspection;
 mod m5_tasks;
 #[cfg(any(feature = "eeg8", feature = "eeg32"))]
 mod m6_maintenance;
+#[cfg(any(feature = "eeg8", feature = "eeg32"))]
+mod montage;
 #[cfg(feature = "eeg32")]
 mod radio_inspection;
 #[cfg(feature = "eeg32")]
@@ -43,7 +45,7 @@ pub(crate) fn duration(seconds: f64) -> PyResult<std::time::Duration> {
 fn register_versions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("SDK_VERSION", omnibci_sdk::SDK_VERSION)?;
-    m.add("SDK_REVISION", "2d815deee8029e26843a583b4406c66606439e8f")?;
+    m.add("SDK_REVISION", "38558d100ac550a181976be91709f7323db38bfe")?;
     Ok(())
 }
 
@@ -78,6 +80,11 @@ fn register_board(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m6_maintenance::evaluate_odmp_boot_report_json,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(montage::list_montages_json, m)?)?;
+    m.add_function(wrap_pyfunction!(montage::get_montage_json, m)?)?;
+    m.add_function(wrap_pyfunction!(montage::parse_montage_toml_json, m)?)?;
+    m.add_function(wrap_pyfunction!(montage::resolve_montage_json, m)?)?;
+    m.add_function(wrap_pyfunction!(montage::montage_channel_index, m)?)?;
     Ok(())
 }
 

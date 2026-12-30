@@ -9,8 +9,11 @@ from types import ModuleType
 
 from ..config import _device_type
 from ..errors import (
+    AmbiguousChannelError,
     BackendNotInstalledError,
     BufferOverflowError,
+    ChannelLookupError,
+    ChannelNotFoundError,
     ConfigurationError,
     DeviceTimeoutError,
     DisconnectedError,
@@ -21,7 +24,10 @@ from ..errors import (
 
 # Keep legacy exception lookups working without importing any Rust module.
 __all__ = [
+    "AmbiguousChannelError",
     "BufferOverflowError",
+    "ChannelLookupError",
+    "ChannelNotFoundError",
     "ConfigurationError",
     "DeviceTimeoutError",
     "DisconnectedError",
@@ -55,6 +61,11 @@ __all__ = [
     "export_odmx_record_json",
     "check_odmp_manifest_file_json",
     "evaluate_odmp_boot_report_json",
+    "list_montages_json",
+    "get_montage_json",
+    "parse_montage_toml_json",
+    "resolve_montage_json",
+    "montage_channel_index",
     "decode_frames",
     "decode_triggers_json",
 ]
@@ -62,7 +73,7 @@ __all__ = [
 # Build contract for the core; every loaded extension must agree.
 __version__ = "0.5.0"
 SDK_VERSION = "0.6.1"
-SDK_REVISION = "2d815deee8029e26843a583b4406c66606439e8f"
+SDK_REVISION = "38558d100ac550a181976be91709f7323db38bfe"
 _MODULES = {
     "eeg8": "_omnibci_eeg8",
     "eeg32": "_omnibci_eeg32",
@@ -392,6 +403,26 @@ def decode_triggers_json(
 ) -> str:
     name = _device_type(device_type)
     return _load(name).decode_triggers_json(data, name, is_ble)
+
+
+def list_montages_json() -> str:
+    return _load_shared().list_montages_json()
+
+
+def get_montage_json(montage_id: str) -> str:
+    return _load_shared().get_montage_json(montage_id)
+
+
+def parse_montage_toml_json(toml_text: str) -> str:
+    return _load_shared().parse_montage_toml_json(toml_text)
+
+
+def resolve_montage_json(spec_or_id_json: str, topology_json: str) -> str:
+    return _load_shared().resolve_montage_json(spec_or_id_json, topology_json)
+
+
+def montage_channel_index(resolved_json: str, query: str) -> int:
+    return _load_shared().montage_channel_index(resolved_json, query)
 
 
 class NativeTriggerController:

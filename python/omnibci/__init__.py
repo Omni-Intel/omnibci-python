@@ -64,14 +64,29 @@ from .api import (
     list_odmx_records,
 )
 from .errors import (
+    AmbiguousChannelError,
     BackendNotInstalledError,
     BufferOverflowError,
+    ChannelLookupError,
+    ChannelNotFoundError,
     ConfigurationError,
     DeviceTimeoutError,
     DisconnectedError,
     InvalidStateError,
     OmniBCIError,
     TransportError,
+)
+from .montage import (
+    ChannelInfo,
+    DeviceTopology,
+    MarkerSpec,
+    MontageSpec,
+    MontageSummary,
+    ResolvedMontage,
+    ScalpPos,
+    WiringInfo,
+    get_montage,
+    list_montages,
 )
 from .trigger import TriggerController
 
@@ -143,9 +158,22 @@ __all__ = [
     "DeviceTimeoutError",
     "InvalidStateError",
     "ConfigurationError",
+    "ChannelLookupError",
+    "ChannelNotFoundError",
+    "AmbiguousChannelError",
     "DisconnectedError",
     "BufferOverflowError",
     "TransportError",
+    "ScalpPos",
+    "WiringInfo",
+    "MarkerSpec",
+    "ChannelInfo",
+    "MontageSummary",
+    "DeviceTopology",
+    "MontageSpec",
+    "ResolvedMontage",
+    "list_montages",
+    "get_montage",
     "SDK_VERSION",
     "SDK_REVISION",
 ]
