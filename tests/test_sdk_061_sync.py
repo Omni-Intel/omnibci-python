@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from typing import get_type_hints
 
 import omnibci as o
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from .helpers.devices import FakeDevice
 from .helpers.esp32 import DEFAULT_CONFIG
 from .helpers.esp32 import FakeDevice as FakeEsp32Device
+from .helpers.frames import e73_block, stm32_event, stm32_frame
 
 
 def _crc16_ccitt(data: bytes) -> int:
@@ -117,6 +119,58 @@ def test_decode_eeg8_ble_v6_block_samples_and_triggers():
     )
 
 
+@pytest.mark.parametrize("first", [0, 93, 0xFFFFFFFF])
+def test_e73_ble_reorders_samples_and_events_across_wrap(first):
+    records = [stm32_frame(5), stm32_frame(6), stm32_event(12), stm32_event(13)]
+    a, b, c, d = [
+        e73_block((first + i) & 0xFFFFFFFF, raw) for i, raw in enumerate(records)
+    ]
+    wire = b + d + a + c + e73_block(first, records[0], flags=1) + c
+    batch = o.decode_frames(wire, device_type="eeg32", transport="ble")
+    assert batch.sequence.tolist() == [5, 6]
+    events = o.decode_triggers(wire, device_type="eeg32", transport="ble")
+    assert [event.code for event in events] == [12, 13]
+    assert events[0].timing.trigger_timestamp_us == 2**40 + 40
+
+
+@pytest.mark.parametrize("raw", [stm32_frame(5), stm32_event(7)])
+def test_e73_ble_rejects_bad_envelopes_and_resynchronizes(raw):
+    packet = e73_block(0, raw)
+    bad_crc = packet[:-1] + bytes([packet[-1] ^ 1])
+    bad_inner = e73_block(0, raw[:-1] + bytes([raw[-1] ^ 1]))
+    bad_header = e73_block(0, raw, sequence=99)
+    wire = bad_crc + bad_inner + bad_header + e73_block(1, b"", flags=4)
+    wire += e73_block(2, stm32_frame(8)) + e73_block(3, stm32_event(9)) + packet[:-1]
+    batch = o.decode_frames(wire, device_type="eeg32", transport="ble")
+    assert batch.sequence.tolist() == [8]
+    assert [e.code for e in o.decode_triggers(wire, transport="ble")] == [9]
+
+
+@pytest.mark.parametrize("decode", [o.decode_frames, o.decode_triggers])
+def test_e73_ble_rejects_ambiguous_captures(decode):
+    packet = e73_block(0, stm32_frame(5))
+    for other, reason in [
+        (e73_block(1, stm32_frame(6), session=43), "sessions"),
+        (e73_block(0, stm32_frame(6)), "conflicting"),
+        (e73_block(2**31, stm32_frame(6)), "ambiguous"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            decode(packet + other, device_type="eeg32", transport="ble")
+
+
+def test_e73_ble_requires_envelopes_and_preserves_rate_checks():
+    raw = stm32_frame(5) + stm32_event(12)
+    assert not len(o.decode_frames(raw, device_type="eeg32", transport="ble"))
+    assert not o.decode_triggers(raw, transport="ble")
+    for transport in ("serial", "esb"):
+        batch = o.decode_frames(raw, device_type="eeg32", transport=transport)
+        assert batch.sequence.tolist() == [5]
+        assert o.decode_triggers(raw, transport=transport)[0].code == 12
+    mixed = e73_block(0, stm32_frame(5)) + e73_block(1, stm32_frame(6, 1))
+    with pytest.raises(ValueError, match="mixed sample rates"):
+        o.decode_frames(mixed, device_type="eeg32", transport="ble")
+
+
 def test_decode_transport_validation():
     with pytest.raises(ValueError, match="esb"):
         o.decode_frames(b"", device_type="eeg8", transport="esb")
@@ -194,7 +248,7 @@ def test_discover_ble_ignores_extra_display_address_key(monkeypatch):
     assert device.display_address == "ID abcdef01"
 
 
-def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
+def test_board_capabilities_status_and_triggers_for_eeg8(monkeypatch):
     eeg8_caps = {
         "board": "v2",
         "board_id": 2,
@@ -206,8 +260,8 @@ def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
         "gains": [1, 2, 4, 6, 8, 12, 24],
         "per_channel_gain": True,
         "srb2_supported": True,
-        "input_modes": ["eeg", "shorted", "test"],
-        "bias_modes": ["both_bias", "no_bias"],
+        "input_modes": [0, 1, 2, 3, 4],
+        "bias_modes": [0, 1, 2],
         "live_loff": True,
         "impedance": {
             "odcp_scan": True,
@@ -221,17 +275,17 @@ def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
         "trigger_input": True,
         "trigger_usb": True,
         "trigger_ble": True,
-        "ble_codecs": ["v6"],
-        "ble_format_eeg": "v6",
-        "ble_format_triggers": "v6-events",
+        "ble_codecs": [0x8B],
+        "ble_format_eeg": "V6",
+        "ble_format_triggers": "V6",
     }
     eeg8_status = {
         "owned": True,
         "lease_seconds": 30,
-        "device_state": "ready",
+        "device_state": 1,
         "config_revision": 4,
         "active_epoch": 2,
-        "active_task": None,
+        "active_task": 0,
     }
     triggers_payload = {
         "generation": 2,
@@ -267,13 +321,19 @@ def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
     assert caps8.board == "v2"
     assert caps8.sample_rates == (250, 500, 1000, 2000)
     assert caps8.impedance.odcp_scan is True
-    assert caps8.ble_format() == "v6"
-    assert caps8.ble_format(events=True) == "v6-events"
+    for name in ("input_modes", "bias_modes", "ble_codecs"):
+        assert get_type_hints(o.Esp32Capabilities)[name] == tuple[int, ...]
+        assert getattr(caps8, name) == tuple(eeg8_caps[name])
+    assert caps8.ble_format() == "V6"
+    assert caps8.ble_format(events=True) == "V6"
 
     status8 = board8.session_status
     assert isinstance(status8, o.Esp32SessionStatus)
     assert status8.owned is True
     assert status8.lease_seconds == 30
+    for name in ("device_state", "active_task", "config_revision", "active_epoch"):
+        assert get_type_hints(o.Esp32SessionStatus)[name] is int
+        assert getattr(status8, name) == eeg8_status[name]
 
     board8.enable_triggers(True)
     board8.enable_triggers(False)
@@ -284,10 +344,20 @@ def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
     evs8 = board8.read_triggers()
     assert len(evs8) == 1 and evs8[0].code == 42
 
+
+@pytest.mark.parametrize(
+    ("route", "revisions"),
+    [
+        ("usb", {0: 257}),
+        ("ble", {2: 258, 0: 257}),
+        ("esb", {3: 0xFFFFFFFF, 2: 258, 0: 257}),
+    ],
+)
+def test_eeg32_capabilities_keep_target_revisions(monkeypatch, route, revisions):
     eeg32_caps = {
-        "route": "esb",
-        "table_revisions": [1, 2],
-        "sample_rates": [250, 500, 1000],
+        "route": route,
+        "table_revisions": revisions,
+        "sample_rates": [250] if route == "ble" else [250, 500, 1000],
         "impedance_scan": True,
         "impedance_continuous": False,
         "live_loff": True,
@@ -300,16 +370,25 @@ def test_board_capabilities_status_and_triggers_for_eeg8_and_eeg32(monkeypatch):
         dev32, "capabilities_json", lambda: json.dumps(eeg32_caps), raising=False
     )
     monkeypatch.setattr(dev32, "status_json", lambda: "null", raising=False)
+    triggers = {
+        "generation": 2,
+        "events": [
+            {"code": 42, "sequence": 1, "source_timestamp_ms": 100, "timing": None}
+        ],
+    }
     monkeypatch.setattr(
-        dev32, "read_triggers_json", lambda: json.dumps(triggers_payload), raising=False
+        dev32, "read_triggers_json", lambda: json.dumps(triggers), raising=False
     )
 
     board32 = o.Board(dev32, "eeg32")
     caps32 = board32.capabilities
     assert isinstance(caps32, o.Stm32Capabilities)
-    assert caps32.route == "esb"
+    assert caps32.route == route
+    assert caps32.table_revisions == tuple(sorted(revisions.items()))
+    assert dict(caps32.table_revisions) == revisions
     assert board32.session_status is None
-    assert len(board32.read_triggers()) == 1
+    (event,) = board32.read_triggers()
+    assert event.generation == 2 and event.code == 42
 
 
 def test_scan_impedance_unmeasured_mask_and_zero_kohm_preserved():

@@ -165,7 +165,7 @@ def _validate_decode_transport(transport: str, device_type: DeviceType) -> bool:
         raise ValueError(
             "transport='esb' requires device_type='eeg32' (legacy: 'stm32')"
         )
-    return transport == "ble" and device_type == DeviceType.EEG8
+    return transport == "ble"
 
 
 def decode_frames(
@@ -179,7 +179,8 @@ def decode_frames(
     """Decode a complete raw buffer using the SDK, without touching hardware.
 
     Not a streaming parser: trailing partial frames are not retained between calls.
-    CRC-invalid frames are skipped by the SDK. Suitable for complete captured buffers.
+    For EEG-32 BLE, pass concatenated E73 V3 envelopes from a single session.
+    Use serial for already unwrapped, ordered STM32 records. Invalid CRCs are skipped.
     An STM32 buffer with mixed sample rates raises ValueError. Decode each rate
     separately. ESP32 serial frames omit the rate. Supply the recorded
     sample_rate_hz for captures above 250 Hz.
@@ -219,7 +220,7 @@ def decode_triggers(
     device_type: DeviceTypeLike = DeviceType.EEG32,
     transport: Literal["serial", "ble", "esb"] = "serial",
 ) -> tuple[TriggerEvent, ...]:
-    """Decode complete trigger packets offline; timestamps remain integers."""
+    """Decode triggers offline with the same transport framing as decode_frames."""
     if not isinstance(data, bytes):
         raise TypeError("data must be bytes")
     device_type = _device_type(device_type)

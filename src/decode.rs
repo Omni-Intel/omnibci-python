@@ -7,6 +7,18 @@ use omnibci_sdk::session::Samples;
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use std::time::Instant;
 
+#[cfg(feature = "eeg32")]
+mod e73;
+
+#[cfg(feature = "eeg32")]
+fn stm32_records(data: Vec<u8>, is_ble: bool) -> PyResult<Vec<u8>> {
+    if is_ble {
+        e73::unwrap_capture(&data)
+    } else {
+        Ok(data)
+    }
+}
+
 /// Offline decoding delegates to the same SDK parser as live acquisition.
 #[pyfunction]
 #[pyo3(signature = (data, gains, device_type, is_ble=false))]
@@ -17,7 +29,6 @@ pub(crate) fn decode_frames<'py>(
     device_type: &str,
     is_ble: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let _ = is_ble;
     let width = match device_type {
         #[cfg(feature = "eeg8")]
         "eeg8" => 8,
@@ -36,6 +47,7 @@ pub(crate) fn decode_frames<'py>(
         let (frames, sample_rate_hz) = match width {
             #[cfg(feature = "eeg32")]
             32 => {
+                let data = stm32_records(data, is_ble)?;
                 let mut parser = omnibci_sdk::stm32::Parser::default();
                 let frames = parser.feed(&data, gains.as_slice().try_into().unwrap());
                 // The parser retains validated V3 packets, including packets whose
@@ -93,10 +105,10 @@ pub(crate) fn decode_triggers_json(
     device_type: &str,
     is_ble: bool,
 ) -> PyResult<String> {
-    let _ = is_ble;
     py.detach(|| match device_type {
         #[cfg(feature = "eeg32")]
         "eeg32" => {
+            let data = stm32_records(data, is_ble)?;
             let mut parser = omnibci_sdk::stm32::Parser::default();
             parser.feed(&data, &[24; 32]);
             Ok(triggers_json(0, &parser.events).to_string())

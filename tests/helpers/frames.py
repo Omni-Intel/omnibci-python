@@ -1,6 +1,7 @@
 """Raw, CRC-protected frames and native batch buffers."""
 
 import binascii
+import struct
 
 import omnibci as o
 
@@ -39,3 +40,30 @@ def stm32_frame(sequence=0, rate_code=0):
     data[125] = 4
     data[126:] = binascii.crc_hqx(data[:126], 0xFFFF).to_bytes(2, "little")
     return bytes(data)
+
+
+def stm32_event(code, sequence=7):
+    data = bytearray(46)
+    data[:4] = b"\xa5\x5a\x01\x02"
+    struct.pack_into("<QBBII", data, 8, 2**40 + 40, code, 1, sequence, 30)
+    return bytes(data) + struct.pack("<H", binascii.crc_hqx(data, 0xFFFF))
+
+
+def e73_block(block_id, raw, *, session=42, flags=0, sequence=None):
+    # E73 BLE.1 V3, matching sdk/src/stm32/e73/ble/wire/tests.rs::block.
+    kind = raw[3] if raw else 0
+    if sequence is None:
+        sequence = int.from_bytes(raw[4:8], "little") if kind == 1 else 0
+    header = struct.pack(
+        "<3sBIIIBBH",
+        b"\xb1\x4b\x03",
+        flags,
+        session,
+        block_id,
+        sequence,
+        int(bool(raw)),
+        kind,
+        len(raw),
+    )
+    packet = header + raw
+    return packet + struct.pack("<H", binascii.crc_hqx(packet, 0xFFFF))

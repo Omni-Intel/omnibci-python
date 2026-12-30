@@ -314,19 +314,23 @@ DeviceInfo
    包含板型（``"legacy"`` / ``"v1"`` / ``"v2"`` / ``"unspecified"`` / ``"other"``）、
    ``sample_rates``、``gains``、``impedance``、``trigger_input`` / ``trigger_usb`` / ``trigger_ble``
    以及 BLE 编码格式等信息。
+   ``input_modes``、``bias_modes`` 和 ``ble_codecs`` 均为协议编号组成的整数元组。
 
    .. py:method:: ble_format(*, events: bool = False) -> str | None
 
-      返回该设备在 BLE 链路下对应的 EEG 或含硬件事件数据帧格式名称（如 ``"v5"`` / ``"v6"``），不支持时返回 ``None``。
+      返回该设备在 BLE 链路下对应的 EEG 或含硬件事件数据帧格式名称（如 ``"V5"`` / ``"V6"``），不支持时返回 ``None``。
 
 .. py:class:: Esp32SessionStatus(owned, lease_seconds, device_state, config_revision, active_epoch, active_task)
 
    EEG-8 托管会话状态摘要，不可变数据类，由 :py:attr:`Board.session_status` 返回。
+   ``owned`` 为布尔值，其余字段均为整数。``device_state`` 和 ``active_task`` 保留 SDK 返回的数值，包括 0。
 
 .. py:class:: Stm32Capabilities(route, table_revisions, sample_rates, impedance_scan, impedance_continuous, live_loff, battery_voltage, sd_status, sd_control)
 
    EEG-32 托管会话能力摘要，不可变数据类，由 :py:attr:`Board.capabilities` 返回。
    ``route`` 为 ``"usb"``、``"ble"``、``"esb"`` 或 ``"other"``，``sample_rates`` 为当前链路声明的可用采样率元组。
+   ``table_revisions`` 按目标编号升序保存不可变的整数对，例如 ``((0, 257), (2, 258))``。
+   可用 ``dict(caps.table_revisions)[2]`` 查询目标 2 的版本号。
 
 DongleInfo 与 DongleBoardInfo
 -----------------------------
@@ -812,20 +816,24 @@ Snapshot
 
    解码完整原始协议缓冲区，不访问硬件。
 
-   :param data: 原始协议字节流（串口帧或 EEG-8 BLE V5/V6 载荷）。
+   :param data: 原始协议字节流（串口或 ESB 原始帧、EEG-8 BLE 数据块、EEG-32 E73 BLE V3 封包）。
    :param gains: 采集时的 8 或 32 个通道增益；省略时按设备类型使用每通道 24。
    :param device_type: 选择 ``"eeg8"`` 或 ``"eeg32"`` 对应的原始协议。
    :param sample_rate_hz: EEG-8 串口帧不含采样率，按录制时的速率传入（250/500/1000/2000 Hz，默认 250 Hz）。EEG-32 自动从帧中读取。
    :param transport: 传输类型，允许 ``"serial"``（默认）、``"ble"`` 或 ``"esb"``（``"esb"`` 仅限 ``"eeg32"``）。对 ``"eeg8"`` 传入 ``transport="ble"`` 可解码 BLE V5/V6 数据块。
 
    跳过 CRC 错误帧，丢弃末尾不完整帧。
+   EEG-32 的 ``transport="ble"`` 接收同一会话的连续 E73 V3 封包，检查内外两层 CRC，
+   按块编号排序并去除重传副本。已解封并排好序的 STM32 帧请用 ``transport="serial"``。
+   混合会话、同一块编号对应不同有效载荷或块编号跨度达到半个 32 位编号空间时抛出 ``ValueError``。
    EEG-32 缓冲区含多种采样率时抛出 ``ValueError``，请按采样率分段解码。
    参数类型错误或配置无效会抛出 TypeError / ValueError。
 
 .. py:function:: decode_triggers(data: bytes, *, device_type: str = "eeg32", transport: str = "serial") -> tuple[TriggerEvent, ...]
 
    离线解码完整原始协议缓冲区中的硬件事件，不访问设备。
-   支持 EEG-32 串口/ESB 帧以及 EEG-8 固件 3.x 串口（48 字节触发帧）和 BLE V6 含硬件事件后缀的数据块
+   支持 EEG-32 串口/ESB 帧、E73 BLE V3 封包（输入要求与 :py:func:`decode_frames` 相同）
+   以及 EEG-8 固件 3.x 串口（48 字节触发帧）和 BLE V6 含硬件事件后缀的数据块
    （传 ``device_type="eeg8", transport="ble"``）。
    每次创建独立解析器；CRC 错误包与末尾不完整包不返回，半包不跨调用保留。
    返回 generation 为 0 的事件，源时间保持整数精度。

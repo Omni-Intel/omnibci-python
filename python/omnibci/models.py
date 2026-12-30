@@ -388,7 +388,7 @@ class Esp32ImpedanceCapability:
 @dataclass(frozen=True)
 class Esp32Capabilities:
     board: str
-    board_id: int | None
+    board_id: int
     uid: str | None
     protocol_mode: str
     writable: bool
@@ -397,14 +397,14 @@ class Esp32Capabilities:
     gains: tuple[int, ...]
     per_channel_gain: bool
     srb2_supported: bool
-    input_modes: tuple[str, ...]
-    bias_modes: tuple[str, ...]
+    input_modes: tuple[int, ...]
+    bias_modes: tuple[int, ...]
     live_loff: bool
     impedance: Esp32ImpedanceCapability
     trigger_input: bool
     trigger_usb: bool
     trigger_ble: bool
-    ble_codecs: tuple[str, ...]
+    ble_codecs: tuple[int, ...]
     ble_format_eeg: str | None
     ble_format_triggers: str | None
 
@@ -415,7 +415,7 @@ class Esp32Capabilities:
     def _from_wire(cls, value: dict) -> Esp32Capabilities:
         return cls(
             board=value["board"],
-            board_id=value.get("board_id"),
+            board_id=value["board_id"],
             uid=value.get("uid"),
             protocol_mode=value["protocol_mode"],
             writable=value["writable"],
@@ -440,28 +440,28 @@ class Esp32Capabilities:
 @dataclass(frozen=True)
 class Esp32SessionStatus:
     owned: bool
-    lease_seconds: int | None
-    device_state: str
-    config_revision: int | None
-    active_epoch: int | None
-    active_task: str | None
+    lease_seconds: int
+    device_state: int
+    config_revision: int
+    active_epoch: int
+    active_task: int
 
     @classmethod
     def _from_wire(cls, value: dict) -> Esp32SessionStatus:
         return cls(
             owned=value["owned"],
-            lease_seconds=value.get("lease_seconds"),
+            lease_seconds=value["lease_seconds"],
             device_state=value["device_state"],
-            config_revision=value.get("config_revision"),
-            active_epoch=value.get("active_epoch"),
-            active_task=value.get("active_task"),
+            config_revision=value["config_revision"],
+            active_epoch=value["active_epoch"],
+            active_task=value["active_task"],
         )
 
 
 @dataclass(frozen=True)
 class Stm32Capabilities:
     route: str
-    table_revisions: tuple[int, ...]
+    table_revisions: tuple[tuple[int, int], ...]
     sample_rates: tuple[int, ...]
     impedance_scan: bool
     impedance_continuous: bool
@@ -474,7 +474,12 @@ class Stm32Capabilities:
     def _from_wire(cls, value: dict) -> Stm32Capabilities:
         return cls(
             route=value["route"],
-            table_revisions=tuple(value["table_revisions"]),
+            table_revisions=tuple(
+                sorted(
+                    (int(target), revision)
+                    for target, revision in value["table_revisions"].items()
+                )
+            ),
             sample_rates=tuple(value["sample_rates"]),
             impedance_scan=value["impedance_scan"],
             impedance_continuous=value["impedance_continuous"],

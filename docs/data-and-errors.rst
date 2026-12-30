@@ -92,5 +92,9 @@ Python 参数错误使用 ``ValueError`` 或 ``TypeError``。异常类型见 :do
    ble_events = decode_triggers(ble_raw, device_type="eeg8", transport="ble")
 
 输入必须是原始协议字节流，增益应与采集时的实际配置一致。EEG-8 支持 ``sample_rate_hz`` 为 250/500/1000/2000 Hz 及 ``transport="serial"`` / ``"ble"``；EEG-32 支持 ``transport="serial"`` / ``"ble"`` / ``"esb"``。
+
+EEG-32 使用 ``transport="ble"`` 时，将同一会话的 E73 V3 封包拼接后一次传入。
+解码器校验封包及内部帧，按块编号恢复顺序并去重，不补造缺失的样本或事件。
+如果录制时已经去掉 BLE 封包并排好序，请用 ``transport="serial"`` 解码内部 STM32 帧。
 函数跳过 CRC 错误帧，丢弃末尾不完整帧；每次调用使用独立的解析器。
 离线批次的 ``generation`` 为 0。
